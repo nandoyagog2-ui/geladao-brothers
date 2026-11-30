@@ -17,7 +17,7 @@ const seenTxt=t=>{if(!t)return "GPS nunca ligado";const s=Math.round((Date.now()
 const fresh=t=>t&&Date.now()-new Date(t)<3*60000;
 function linkDrawer(c){
   const url=courierLink(c);
-  const msg=`🏍️ Olá, ${c.name.split(" ")[0]}! Este é o seu link de entregador do *${S.name}*:\n${url}\n\nAbra no celular, toque em *LIGAR O GPS* e deixe a página aberta durante as entregas. Suas entregas aparecem ali, com a rota, o valor pra cobrar e o botão *ENTREGUE*.`;
+  const msg=`🏍️ Olá, ${c.name.split(" ")[0]}! Este é o seu link de entregador do *${S.name}*:\n${url}\n\nAbra no celular, toque em *FICAR ONLINE* e deixe a página aberta durante as entregas. Suas entregas aparecem ali, com a rota, o valor pra cobrar e o botão *ENTREGUE*.`;
   const dr=drawer("🔗 Link do celular · "+esc(c.name),`<p class="muted" style="margin-top:0">Esse link é <b>só dele</b> (não precisa de senha). Ele abre no celular, liga o GPS e pronto: você vê ele no mapa e o cliente acompanha o motoboy chegando.</p>
     <input class="in" readonly value="${esc(url)}" id="lu" onclick="this.select()">
     <div class="row"><button class="btn o" id="cp">📋 Copiar link</button>${c.phone?`<a class="btn" target="_blank" rel="noopener" href="${waURL(c.phone,msg)}">💬 Mandar pro WhatsApp dele</a>`:""}</div>

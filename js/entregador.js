@@ -25,15 +25,15 @@ async function load(){
 function gpsBox(){
   if(!("geolocation" in navigator)) return `<div class="gps err">Este celular não tem GPS no navegador.</div>`;
   if(gps.err) return `<button class="gps err" id="gp">⚠️ ${esc(gps.err)} · toque pra tentar de novo</button>`;
-  if(gps.on) return `<button class="gps on" id="gp">📍 GPS LIGADO · a loja está vendo você${gps.sent?` · ${Math.max(0,Math.round((Date.now()-gps.sent)/1000))}s`:""}</button>`;
-  return `<button class="gps off" id="gp">📍 LIGAR O GPS (toque aqui)</button>`;
+  if(gps.on) return `<div class="gps on" id="gp">✅ ONLINE · pronto pra receber entregas</div>`;
+  return `<button class="gps off" id="gp">📍 FICAR ONLINE (toque aqui)</button>`;
 }
 function draw(){
   const os=ME.orders||[], p=gps.pos;
   document.title=(os.length?`(${os.length}) `:"")+"Entregador · "+ME.store;
   app.innerHTML=`<div class="row" style="justify-content:space-between"><div><b style="font-size:18px">🏍️ ${esc(ME.name)}</b><div class="muted">${esc(ME.store)} · ${ME.done_today} entregue(s) hoje</div></div><button class="btn o sm" id="rf">↻</button></div>
     <div id="gpsb">${gpsBox()}</div>
-    <p class="muted" style="margin:-4px 0 0;font-size:12.5px">Enquanto esta página estiver <b>aberta na tela</b>, a loja e o cliente veem você chegando (a tela não apaga sozinha). Se abrir a rota no Maps ou Waze, <b>volte pra cá</b> quando der.</p>
+    <p class="muted" style="margin:-4px 0 0;font-size:12.5px">Deixe esta página <b>aberta na tela</b> durante as entregas pra receber os pedidos (a tela não apaga sozinha). Se abrir a rota no Maps ou Waze, <b>volte pra cá</b> quando der.</p>
     ${os.map(o=>{const addr=[[o.street,o.street_number].filter(Boolean).join(", "),o.neighborhood].filter(Boolean).join(" - ");
       const dest=o.lat&&o.lng?`${o.lat},${o.lng}`:encodeURIComponent(addr+", Fortaleza");
       const dist=p&&o.lat&&o.lng?km(p.lat,p.lng,o.lat,o.lng):null;
@@ -54,7 +54,7 @@ function draw(){
   wire();
 }
 function wire(){
-  const g=document.getElementById("gp"); if(g) g.onclick=()=>gps.on?stopGps(true):startGps();
+  const g=document.getElementById("gp"); if(g&&!gps.on) g.onclick=startGps;
   document.getElementById("rf").onclick=load;
   app.querySelectorAll("[data-d]").forEach(d=>d.ontoggle=()=>{d.open?OPEN.add(+d.dataset.d):OPEN.delete(+d.dataset.d)});
   app.querySelectorAll("[data-ok]").forEach(b=>b.onclick=async()=>{const id=+b.dataset.ok;
@@ -83,7 +83,7 @@ async function onPos(p){
   try{await sb.rpc("courier_ping",{p_token:K,p_lat:c.latitude,p_lng:c.longitude,p_acc:Math.round(c.accuracy||0)})}catch{}
   if(ME) draw();
 }
-function redrawGps(){const b=document.getElementById("gpsb");if(b){b.innerHTML=gpsBox();const g=document.getElementById("gp");if(g)g.onclick=()=>gps.on?stopGps(true):startGps()}}
+function redrawGps(){const b=document.getElementById("gpsb");if(b){b.innerHTML=gpsBox();const g=document.getElementById("gp");if(g&&!gps.on)g.onclick=startGps}}
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){keepAwake();load()}});
 // manda a posição de novo a cada 30 s mesmo parado (pra loja saber que está online)
 setInterval(()=>{if(gps.on&&gps.last&&Date.now()-(gps.sent||0)>30000){gps.sent=Date.now();sb.rpc("courier_ping",{p_token:K,p_lat:gps.last.lat,p_lng:gps.last.lng,p_acc:null}).then(()=>{},()=>{})}redrawGps()},5000);
