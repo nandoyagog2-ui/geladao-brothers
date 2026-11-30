@@ -263,6 +263,66 @@ PAGES.pedidos=async(m,soft)=>{
   $("#np").onclick=()=>go("novo");
   $$("[data-o]",m).forEach(b=>b.onclick=()=>orderDrawer(+b.dataset.o));
 };
+/* ---------- tirar / incluir item num pedido que já chegou ----------
+   Ex.: a Coca 2 L acabou → tira só ela. Cliente lembrou de mais uma cerveja → inclui.
+   O banco devolve/baixa o estoque e recalcula o total. */
+async function editOrderItems(o,items){
+  const prods=await q(sb.from("products").select("id,name,price,promo_price,price_tiers,status").neq("status","inativo").order("name"));
+  const rem=items.map(i=>({...i,n:0})), add=[];
+  const unit=p=>{let u=o.type==="balcao"?+p.price:+(p.promo_price??p.price);return u};
+  const fmt=n=>String(+n).replace(".",",");
+  const dr=drawer(`✏️ Itens do pedido #${o.number}`,`
+    <b>Tirar do pedido</b><div class="muted" style="font-size:12.5px;margin-top:-4px">Toque no − pra tirar (ex.: produto que acabou). O estoque volta sozinho.</div>
+    <div class="grid" style="gap:6px">${rem.map((i,k)=>`<div class="line"><div style="min-width:0"><b>${fmt(i.qty)}x ${esc(i.name)}</b><div class="muted" style="font-size:12px">${brl(i.unit_price)} cada</div></div>
+      <div class="row" style="flex-wrap:nowrap"><button class="icb" data-rp="${k}">−</button><b id="rq${k}" style="min-width:56px;text-align:center">—</b><button class="icb" data-rm="${k}">+</button><button class="btn o sm" data-ra="${k}">Tirar tudo</button></div></div>`).join("")}</div>
+    <b style="margin-top:8px">Incluir no pedido</b>
+    <input class="in" id="ps" placeholder="🔎 Buscar produto (ex.: heineken, gelo, coca)" autocomplete="off">
+    <div id="pl" class="grid" style="gap:4px;max-height:210px;overflow:auto"></div>
+    <div id="al" class="grid" style="gap:6px"></div>
+    <label class="fld"><span>Motivo de tirar (opcional, sai na nota)</span><input class="in" id="rr" placeholder="Ex.: acabou, cliente desistiu"></label>
+    <div class="line big"><span>Novo total</span><span class="price" id="nt">${brl(o.total)}</span></div>
+    <p class="muted" style="margin:0;font-size:12.5px">A taxa de entrega não muda. Produto com complemento (sabor, adicional) entra só com o preço base.</p><p class="err" id="e" hidden></p>`,
+    `<button class="btn o" id="cb">Voltar</button><button class="btn" id="sv">Salvar itens</button>`);
+  const newTotal=()=>{const d=rem.reduce((s,i)=>s+ +i.unit_price*i.n,0), a=add.reduce((s,x)=>s+unit(x.p)*x.n,0);
+    const sub=+o.subtotal-d+a, disc=Math.min(+o.discount||0,sub+(+o.delivery_fee||0));return Math.round((sub+(+o.delivery_fee||0)+(+o.service_fee||0)-disc)*100)/100};
+  const upd=()=>{rem.forEach((i,k)=>{$("#rq"+k,dr).innerHTML=i.n?`<span style="color:var(--red)">−${fmt(i.n)}</span>`:"—"});
+    $("#al",dr).innerHTML=add.map((x,k)=>`<div class="line"><div style="min-width:0"><b style="color:var(--green)">+ ${esc(x.p.name)}</b><div class="muted" style="font-size:12px">${brl(unit(x.p))} cada</div></div>
+      <div class="row" style="flex-wrap:nowrap"><button class="icb" data-am="${k}">−</button><b style="min-width:22px;text-align:center">${x.n}</b><button class="icb" data-ap="${k}">+</button></div></div>`).join("");
+    $$("[data-ap]",dr).forEach(b=>b.onclick=()=>{add[+b.dataset.ap].n++;upd()});
+    $$("[data-am]",dr).forEach(b=>b.onclick=()=>{const x=add[+b.dataset.am];x.n--;if(x.n<=0)add.splice(add.indexOf(x),1);upd()});
+    $("#nt",dr).textContent=brl(newTotal())};
+  $$("[data-rp]",dr).forEach(b=>b.onclick=()=>{const i=rem[+b.dataset.rp];if(i.n<+i.qty)i.n++;upd()});
+  $$("[data-rm]",dr).forEach(b=>b.onclick=()=>{const i=rem[+b.dataset.rm];if(i.n>0)i.n--;upd()});
+  $$("[data-ra]",dr).forEach(b=>b.onclick=()=>{const i=rem[+b.dataset.ra];i.n=+i.qty;upd()});
+  const norm=t=>String(t||"").normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase();
+  $("#ps",dr).oninput=e=>{const t=norm(e.target.value).trim();
+    $("#pl",dr).innerHTML=!t?"":prods.filter(p=>t.split(/\s+/).every(w=>norm(p.name).includes(w))).slice(0,12).map(p=>`<button class="line" data-pa="${p.id}" style="text-align:left;cursor:pointer"><span>${esc(p.name)}${p.status!=="ativo"?' <span class="muted">(em falta)</span>':""}</span><b>${brl(unit(p))}</b></button>`).join("")||'<p class="muted" style="margin:0">Nada encontrado.</p>';
+    $$("[data-pa]",dr).forEach(b=>b.onclick=()=>{const p=prods.find(x=>x.id===+b.dataset.pa);const x=add.find(y=>y.p===p);x?x.n++:add.push({p,n:1});$("#ps",dr).value="";$("#pl",dr).innerHTML="";upd()})};
+  $("#cb",dr).onclick=()=>orderDrawer(o.id);
+  $("#sv",dr).onclick=async e=>{const R=rem.filter(i=>i.n>0), A=add.filter(x=>x.n>0);
+    const err=t=>{$("#e",dr).hidden=false;$("#e",dr).textContent=t};
+    if(!R.length&&!A.length) return err("Tire ou inclua pelo menos um item.");
+    if(!A.length&&R.every(i=>i.n>=+i.qty)&&R.length===rem.length) return err("Pra tirar todos os itens, cancele o pedido.");
+    e.target.disabled=true;e.target.textContent="Salvando…";
+    let r;
+    if(A.length){r=await sb.rpc("add_order_items",{p:{order_id:o.id,items:A.map(x=>({product_id:x.p.id,qty:x.n}))}});
+      if(r.error){e.target.disabled=false;e.target.textContent="Salvar itens";return err(/add_order_items/.test(r.error.message)?"Falta ativar essa função no banco (parte 31).":r.error.message)}}
+    if(R.length){r=await sb.rpc("remove_order_items",{p:{order_id:o.id,reason:$("#rr",dr).value.trim(),items:R.map(i=>({order_item_id:i.id,qty:i.n}))}});
+      if(r.error){e.target.disabled=false;e.target.textContent="Salvar itens";return err(/remove_order_items/.test(r.error.message)?"Falta ativar essa função no banco (parte 31).":r.error.message)}}
+    const tot=+r.data.total, parts=[];
+    if(R.length) parts.push("tiramos "+R.map(i=>fmt(i.n)+"x "+i.name).join(", ")+($("#rr",dr).value.trim()?" ("+$("#rr",dr).value.trim()+")":""));
+    if(A.length) parts.push("incluímos "+A.map(x=>x.n+"x "+x.p.name).join(", "));
+    const msg=`Oi${o.customer_name?", "+String(o.customer_name).trim().split(/\s+/)[0]:""}! Seu pedido #${o.number} foi atualizado: ${parts.join(" e ")}.\nNovo total: *${brl(tot)}*`;
+    toast("✅ Pedido atualizado");if(page==="pedidos")PAGES.pedidos($("#main"));
+    const wa=o.customer_phone&&digits(o.customer_phone).length>=10?waURL(o.customer_phone,msg):"";
+    const d2=drawer(`✅ Pedido #${o.number} atualizado`,`<p style="font-size:16px;margin-top:0">Novo total: <b class="price">${brl(tot)}</b></p>
+      ${o.change_for?`<p>💵 Cliente paga com ${brl(o.change_for)} → <b style="color:var(--green)">levar ${brl(Math.max(0,o.change_for-tot))} de troco</b></p>`:""}
+      ${wa?`<p class="muted" style="margin:0 0 4px">Mensagem pro cliente:</p><div style="white-space:pre-wrap;padding:10px;border-radius:10px;background:rgba(61,220,132,.10)">${esc(msg)}</div>`:""}`,
+      `<button class="btn o" id="ok2">Ver pedido</button>${wa?`<a class="btn" href="${wa}" target="_blank" rel="noopener" id="w2">📲 Avisar o cliente</a>`:""}`);
+    $("#ok2",d2).onclick=()=>orderDrawer(o.id);
+  };
+  upd();
+}
 /* ---------- corrigir o endereço de um pedido (cliente digitou/marcou errado) ----------
    Muda o endereço e o ponto no mapa do pedido. A tela do entregador pega a rota nova sozinha. */
 function editOrderAddr(o){
@@ -345,7 +405,8 @@ async function orderDrawer(id){
       ${o.type==="delivery"?`<div class="line"><span class="muted">Taxa de entrega</span><span>${brl(o.delivery_fee)}</span></div>`:""}
       ${+o.discount?`<div class="line"><span class="muted">Desconto ${esc(o.coupon_code||"")}</span><span>- ${brl(o.discount)}</span></div>`:""}
       ${+o.service_fee?`<div class="line"><span class="muted">Serviço (garçom)</span><span>${brl(o.service_fee)}</span></div>`:""}
-      <div class="line big"><span>Total</span><span class="price">${brl(o.total)}</span></div></div>
+      <div class="line big"><span>Total</span><span class="price">${brl(o.total)}</span></div>
+      ${o.status!=="cancelado"&&o.status!=="concluido"&&can("pedidos")?'<button class="btn o sm" id="ei" style="justify-self:start;margin-top:6px">✏️ Tirar ou incluir item</button>':""}</div>
     <div class="card"><b>💳 ${esc(o.payment_method||"")}</b>${o.change_for?`<div>Cliente paga com <b>${brl(o.change_for)}</b> → <b style="color:var(--green)">levar ${brl(change)} de troco</b></div>`:(/dinheiro/i.test(o.payment_method||"")?'<div class="muted">Não precisa de troco</div>':"")}</div>
     ${o.notes?`<div class="card">📝 ${esc(o.notes)}</div>`:""}
     ${o.status!=="cancelado"&&o.status!=="concluido"?`<label class="fld"><span>Mudar status</span><select class="in" id="st">${Object.entries(STATUS).filter(([k])=>k!=="cancelado"||can("cancelar")).map(([k,l])=>`<option value="${k}" ${k===o.status?"selected":""}>${l}</option>`).join("")}</select></label>`:""}`,
@@ -359,6 +420,7 @@ async function orderDrawer(id){
   if($("#cc",dr)) $("#cc",dr).onclick=e=>{if(e.target.dataset.sure){setSt("cancelado")}else{e.target.dataset.sure=1;e.target.textContent="Confirmar cancelamento"}};
   $("#pr",dr).onclick=()=>printOrder(o,items,addr,change);
   if($("#ea",dr)) $("#ea",dr).onclick=()=>editOrderAddr(o);
+  if($("#ei",dr)) $("#ei",dr).onclick=()=>editOrderItems(o,items);
   if($("#dv",dr)) $("#dv",dr).onclick=()=>courierDrawer(o,items);
   if($("#rw",dr)) $("#rw",dr).onclick=async e=>{e.target.disabled=true;const ok=await waQueue(o.customer_phone,waText(o,o.status),"reenvio",o.id);
     if(ok)toast("📲 Na fila: a extensão do WhatsApp envia em instantes");else{toast("Rode a parte 16 do banco pra enviar sem abrir o WhatsApp");window.open(curWa,"_blank")}};
