@@ -112,6 +112,7 @@ const PRN=(()=>{
     if(o.type!=="balcao") d.bold(1).big(1).text(TYPE[o.type]||"").big(0).bold(0);
     d.wrap(String(o.customer_name||"CONSUMIDOR NAO IDENTIFICADO").toUpperCase());
     if(o.customer_phone) d.text("FONE: "+o.customer_phone);
+    if(o.customer_seq&&(o.type!=="balcao"||o.customer_phone)) d.bold(1).text(o.customer_seq==1?"1o PEDIDO DO CLIENTE (NOVO)":o.customer_seq+"o PEDIDO DO CLIENTE").bold(0);
     if(o.type==="delivery"){ d.bold(1).wrap(addr||"").bold(0); if(o.neighborhood) d.wrap("BAIRRO: "+o.neighborhood); if(o.complement) d.wrap("COMPL.: "+o.complement); if(o.reference) d.wrap("REF.: "+o.reference) }
     if(C.user) d.wrap("USUARIO: "+String(C.user).toUpperCase());
     d.line();

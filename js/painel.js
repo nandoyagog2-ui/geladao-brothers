@@ -10,6 +10,7 @@ const money=v=>v==null?"":Number(v).toFixed(2).replace(".",",");
 const digits=s=>String(s||"").replace(/\D/g,"");
 const dt=d=>new Date(d).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"});
 const hm=d=>new Date(d).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});
+const seqTag=o=>!o||!o.customer_seq||o.type==="balcao"&&!o.customer_phone?"":o.customer_seq==1?"⭐ 1º pedido":"🔁 "+o.customer_seq+"º pedido";
 const ago=d=>{const m=Math.round((Date.now()-new Date(d))/6e4);return m<60?m+" min":Math.floor(m/60)+" h "+(m%60)+" min"};
 const startOfDay=(off=0)=>{const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-off);return d};
 const $=(s,el=document)=>el.querySelector(s), $$=(s,el=document)=>[...el.querySelectorAll(s)];
@@ -107,7 +108,7 @@ function loginView(msg){
 let S={}, page="pedidos", newCount=0;
 const MENU=[["Operação",[["pedidos","🧾","Pedidos"],["novo","➕","Novo pedido (telefone)"],["historico","📋","Histórico"],["caixa","💰","Caixa / venda balcão"],["mesas","🍽️","Mesas e comandas"],["cozinha","🍳","Cozinha (tela de preparo)"],["aovivo","🗺️","Entregas ao vivo"],["devolucoes","🔄","Trocas e devoluções"]]],
   ["Cardápio",[["catalogo","🍺","Catálogo"],["complementos","🧊","Complementos"],["destaques","🔥","Destaques e promoções"]]],
-  ["Clientes",[["clientes","👥","Clientes e fiado"],["avaliacoes","⭐","Avaliações"],["cupons","🎟️","Cupons"],["fidelidade","🏆","Fidelidade"]]],
+  ["Clientes",[["clientes","👥","Clientes e fiado"],["promocoes","📣","Promoções no WhatsApp"],["avaliacoes","⭐","Avaliações"],["cupons","🎟️","Cupons"],["fidelidade","🏆","Fidelidade"]]],
   ["Gestão",[["desempenho","📈","Financeiro e lucro"],["estoque","📦","Estoque"],["inventario","📋","Inventário (contagem)"],["validades","📅","Validades"],["financeiro","💸","Despesas e contas"],["delivery","🛵","Delivery e bairros"],["entregadores","🏍️","Entregadores"],["chatbot","🤖","Chatbot e avisos"],["ia","🧠","Conectar à IA"],["equipe","🪪","Equipe e acessos"],["config","⚙️","Configurações"]]]];
 /* ---------- quem está logado: dono pode tudo, funcionário só o básico ---------- */
 let ME={role:"dono",name:"",email:"",id:null};
@@ -258,7 +259,7 @@ PAGES.pedidos=async(m,soft)=>{
     <div class="stats"><div class="stat"><small>Pedidos hoje</small><b>${today.length}</b></div><div class="stat"><small>Vendido hoje</small><b>${brl(today.reduce((s,o)=>s+ +o.total,0))}</b></div>
     <div class="stat"><small>Ticket médio</small><b>${brl(today.length?today.reduce((s,o)=>s+ +o.total,0)/today.length:0)}</b></div><div class="stat"><small>Aguardando aceitar</small><b style="color:${newCount?"var(--y)":"inherit"}">${rows.filter(o=>o.status==="novo").length}</b></div></div>
     ${audioCtx&&audioCtx.state==="running"?"":`<p class="alert" style="margin:0 0 12px">🔔 O navegador só libera o som depois de um clique. <b>Clique em qualquer lugar desta tela</b> (ou no botão "Ativar o som" do menu) toda vez que abrir o painel.</p>`}
-    <div class="board">${cols.map(([c,l])=>{const list=rows.filter(o=>inCol(o,c));return `<div class="col"><h3><span>${l}</span><span class="muted">${list.length}</span></h3>${list.map(o=>`<button class="oc ${o.status==="novo"?"new":""}" data-o="${o.id}"><div class="h"><span>#${o.number} · ${esc(o.customer_name||"Balcão")}</span><span class="price">${brl(o.total)}</span></div><div class="m">${o.type==="delivery"?"🛵 "+esc(o.neighborhood||""):o.type==="retirada"?"🏪 Retirada":"🧾 Balcão"} · ${esc(o.payment_method||"")} · há ${ago(o.created_at)}${o.courier_id?" · 🏍️":""}</div></button>`).join("")||'<p class="muted" style="margin:6px">Nenhum</p>'}</div>`}).join("")}</div>`;
+    <div class="board">${cols.map(([c,l])=>{const list=rows.filter(o=>inCol(o,c));return `<div class="col"><h3><span>${l}</span><span class="muted">${list.length}</span></h3>${list.map(o=>`<button class="oc ${o.status==="novo"?"new":""}" data-o="${o.id}"><div class="h"><span>#${o.number} · ${esc(o.customer_name||"Balcão")}${seqTag(o)?` <small style="color:var(--y);font-weight:700">${seqTag(o)}</small>`:""}</span><span class="price">${brl(o.total)}</span></div><div class="m">${o.type==="delivery"?"🛵 "+esc(o.neighborhood||""):o.type==="retirada"?"🏪 Retirada":"🧾 Balcão"} · ${esc(o.payment_method||"")} · há ${ago(o.created_at)}${o.courier_id?" · 🏍️":""}</div></button>`).join("")||'<p class="muted" style="margin:6px">Nenhum</p>'}</div>`}).join("")}</div>`;
   $("#np").onclick=()=>go("novo");
   $$("[data-o]",m).forEach(b=>b.onclick=()=>orderDrawer(+b.dataset.o));
 };
@@ -306,7 +307,7 @@ async function orderDrawer(id){
     ${AUTO?'<div class="muted" style="font-size:12.5px">📲 Aviso automático ligado: a extensão do WhatsApp avisa o cliente sozinha quando o status muda.</div>':o.customer_phone&&o.type!=="balcao"?`<label class="chk"><input type="checkbox" id="nt" ${notifyOn()?"checked":""}> Avisar o cliente no WhatsApp quando eu mudar o status</label>`:""}
     ${noticeLog(o)}
     ${curWa?(AUTO?`<button class="btn o sm" id="rw" style="justify-self:start">📲 Enviar aviso de "${STATUS[o.status]}" de novo</button>`:`<a class="btn o sm" href="${curWa}" target="_blank" rel="noopener" style="justify-self:start">📲 Enviar aviso de "${STATUS[o.status]}" de novo</a>`):""}
-    <div class="card"><b>👤 ${esc(o.customer_name||"Cliente balcão")}</b>${o.customer_phone?`<div class="muted">${esc(o.customer_phone)}</div>`:""}
+    <div class="card"><b>👤 ${esc(o.customer_name||"Cliente balcão")}</b>${seqTag(o)?` <span style="color:var(--y);font-weight:700">· ${seqTag(o)} do cliente</span>`:""}${o.customer_phone?`<div class="muted">${esc(o.customer_phone)}</div>`:""}
       ${o.type==="delivery"?`<div style="margin-top:8px"><b>📍 ${esc(addr)}</b><div class="muted">${esc(o.neighborhood||"")}${o.complement?" · "+esc(o.complement):""}${o.cep?" · CEP "+esc(o.cep):""}</div>${o.reference?`<div>Ref.: ${esc(o.reference)}</div>`:""}<a href="${maps}" target="_blank" rel="noopener">Abrir no mapa ↗</a></div>`:""}</div>
     <div class="card">${items.map(i=>`<div class="line"><div><b>${i.qty}x</b> ${esc(i.name)}${(i.options||[]).length?`<div class="muted">${i.options.map(x=>esc(kdsOpt(x))).join(", ")}</div>`:""}${i.notes?`<div class="muted">Obs.: ${esc(i.notes)}</div>`:""}</div><b>${brl(i.total)}</b></div>`).join("")}
       <div class="line"><span class="muted">Subtotal</span><span>${brl(o.subtotal)}</span></div>
@@ -352,6 +353,7 @@ function htmlOrder(o,items,addr,change){
     <div class="rh">${S.logo_url?`<img src="${esc(S.logo_url)}" alt="">`:""}<div><b>${esc(S.name)}</b>${receiptHead().map(x=>`<div>${esc(x)}</div>`).join("")}</div></div><hr>
     <div class="rl b"><span>${o.type==="balcao"?"RECIBO":"PEDIDO"}: ${o.number}</span><span>${new Date(o.created_at).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"})}</span></div>
     <div>${o.type==="balcao"?"":"<b>"+T[o.type]+"</b> · "}${esc(o.customer_name||"CONSUMIDOR NÃO IDENTIFICADO").toUpperCase()}</div>
+    ${seqTag(o)?`<div><b>${o.customer_seq==1?"1º PEDIDO DO CLIENTE (NOVO)":o.customer_seq+"º PEDIDO DO CLIENTE"}</b></div>`:""}
     ${o.customer_phone?`<div>FONE: ${esc(o.customer_phone)}</div>`:""}
     ${o.type==="delivery"?`<div><b>${esc(addr)}</b></div>${o.neighborhood?`<div>BAIRRO: ${esc(o.neighborhood)}</div>`:""}${o.complement?`<div>COMPL.: ${esc(o.complement)}</div>`:""}${o.reference?`<div>REF.: ${esc(o.reference)}</div>`:""}`:""}
     <div>USUÁRIO: ${esc((ME.name||"").toUpperCase())}</div><hr>
@@ -772,6 +774,7 @@ PAGES.clientes=async m=>{
   draw();
   async function custDrawer(c){
     const CF=[{k:"name",l:"Nome"},{k:"phone",l:"Telefone"},{k:"street",l:"Rua"},{k:"street_number",l:"Número"},{k:"neighborhood",l:"Bairro"},{k:"reference",l:"Referência"},{k:"credit_limit",l:"Limite do fiado (R$) · 0 = sem limite",t:"money"},{k:"loyalty_points",l:"Pontos de fidelidade",t:"int"},{k:"notes",l:"Anotações",t:"area"}];
+    if(cs.length&&"no_promo" in cs[0]) CF.push({k:"no_promo",l:"Não quer receber promoções no WhatsApp",t:"check"});
     const ent=c?await q(sb.from("credit_entries").select("*").eq("customer_id",c.id).order("created_at",{ascending:false}).limit(100)):[];
     const ords=c?await q(sb.from("orders").select("id,number,total,created_at,status").eq("customer_id",c.id).order("created_at",{ascending:false}).limit(20)):[];
     const bal=c?B[c.id]||0:0;
@@ -833,6 +836,53 @@ PAGES.cupons=async m=>{
       try{c?await q(sb.from("coupons").update(x).eq("id",c.id)):await q(sb.from("coupons").insert(x));closeDr();toast("Cupom salvo");PAGES.cupons(m)}catch(e){$("#e",dr).hidden=false;$("#e",dr).textContent=/unique|duplicate/i.test(e.message)?"Já existe um cupom com esse código.":e.message}};
     if(c)$("#del",dr).onclick=async e=>{if(!e.target.dataset.sure){e.target.dataset.sure=1;e.target.textContent="Confirmar exclusão";return}await q(sb.from("coupons").delete().eq("id",c.id));closeDr();PAGES.cupons(m)}};
   $("#nc").onclick=()=>edit(null); $$("[data-e]",m).forEach(b=>b.onclick=()=>edit(cs.find(c=>c.id==b.dataset.e)));
+};
+
+/* ================= PROMOÇÕES NO WHATSAPP =================
+   Manda uma mensagem pra lista de clientes pela fila do WhatsApp.
+   A extensão envia devagar (1 a cada ~1 min) pra o número da loja não ser bloqueado. */
+PAGES.promocoes=async m=>{
+  if(!OWNER()){m.innerHTML='<div class="card">Só o dono pode mandar promoções.</div>';return}
+  const [cs,ords,fila]=await Promise.all([q(sb.from("customers").select("*").order("name").limit(5000)),
+    q(sb.from("orders").select("customer_id,created_at").not("customer_id","is",null).neq("status","cancelado").order("created_at",{ascending:false}).limit(20000)),
+    q(sb.from("wa_outbox").select("id,status,created_at,sent_at").eq("kind","promo").gte("created_at",new Date(Date.now()-3*864e5).toISOString()).limit(5000))]);
+  const last={}, cnt={}; ords.forEach(o=>{if(!last[o.customer_id])last[o.customer_id]=o.created_at;cnt[o.customer_id]=(cnt[o.customer_id]||0)+1});
+  const ok=cs.filter(c=>digits(c.phone).length>=10&&!c.no_promo);
+  const pend=fila.filter(x=>x.status==="pendente"||x.status==="enviando").length, sent=fila.filter(x=>x.status==="enviado").length;
+  const days=c=>last[c.id]?(Date.now()-new Date(last[c.id]))/864e5:9999;
+  const KEY="gb_promo_txt"; let saved=""; try{saved=localStorage.getItem(KEY)||""}catch{}
+  m.innerHTML=`<div class="top"><h1>📣 Promoções no WhatsApp</h1></div>
+    <div class="stats"><div class="stat"><small>Clientes salvos</small><b>${cs.length}</b></div><div class="stat"><small>Podem receber</small><b>${ok.length}</b></div>
+      <div class="stat"><small>Na fila agora</small><b style="color:${pend?"var(--y)":"inherit"}">${pend}</b></div><div class="stat"><small>Enviadas (3 dias)</small><b>${sent}</b></div></div>
+    ${pend?`<p class="alert" style="margin:0 0 12px">📤 Enviando ${pend} mensagem(ns), uma por minuto mais ou menos (~${Math.ceil(pend*1.1)} min). Deixe o computador com o WhatsApp da loja ligado. <button class="btn r sm" id="cx" style="margin-left:8px">Parar o envio</button></p>`:""}
+    <div class="grid g2"><div class="card grid">
+      <label class="fld"><span>Pra quem mandar</span><select class="in" id="pa">
+        <option value="todos">Todos os clientes</option><option value="ativos">Quem comprou nos últimos 30 dias</option>
+        <option value="sumidos">Quem não compra há mais de 30 dias</option><option value="fieis">Clientes fiéis (3 pedidos ou mais)</option><option value="novos">Quem só comprou 1 vez</option></select></label>
+      <label class="fld"><span>Só deste bairro (opcional)</span><input class="in" id="pb" placeholder="Deixe vazio pra todos os bairros"></label>
+      <label class="fld"><span>Mensagem · use {nome} pro primeiro nome do cliente</span><textarea class="in" id="pt" rows="7" placeholder="Ex.: Oi, {nome}! 🍺 Hoje tem Heineken 600 ml por R$ 9,99 no ${esc(S.name||"")}. Peça pelo link 👇">${esc(saved)}</textarea></label>
+      <label class="chk"><input type="checkbox" id="pl" checked> Colocar o link do cardápio no fim</label>
+      <button class="btn" id="go">Enviar</button>
+      <p class="muted" style="margin:0;font-size:12.5px">⚠️ Pra proteger o número da loja, a mensagem sai <b>devagar, uma por vez</b>, pelo computador com a extensão do WhatsApp (das 8h às 21h). Evite mandar pra mais de 200 pessoas por dia e não mande promoção todo dia: se muita gente denunciar como spam, o WhatsApp pode bloquear o número.</p>
+    </div>
+    <div class="card"><b>Como fica</b><div id="pv" style="white-space:pre-wrap;margin-top:8px;padding:10px;border-radius:10px;background:rgba(61,220,132,.10)"></div>
+      <p class="muted" id="pc" style="margin:10px 0 0"></p><div id="pn" style="max-height:260px;overflow:auto;margin-top:6px;font-size:12.5px"></div></div></div>`;
+  const pick=()=>{const a=$("#pa").value,b=$("#pb").value.trim().toLowerCase();
+    return ok.filter(c=>(a==="todos"||(a==="ativos"&&days(c)<=30)||(a==="sumidos"&&days(c)>30)||(a==="fieis"&&(cnt[c.id]||0)>=3)||(a==="novos"&&(cnt[c.id]||0)===1))&&(!b||(c.neighborhood||"").toLowerCase().includes(b)))};
+  const text=c=>{const t=$("#pt").value.trim().replace(/\{nome\}/gi,String(c.name||"").trim().split(/\s+/)[0]||"");
+    return t+($("#pl").checked?"\n\n👉 "+STORE_URL():"")+"\n\n_Não quer receber promoções? É só responder NÃO._"};
+  const upd=()=>{const L=pick();$("#pv").textContent=$("#pt").value.trim()?text(L[0]||{name:"Maria"}):"Escreva a mensagem ao lado.";
+    $("#pc").innerHTML=`<b>${L.length}</b> cliente(s) vão receber${L.length>200?' · <b style="color:var(--red)">muita gente pra um dia só</b>':""}`;
+    $("#pn").innerHTML=L.slice(0,200).map(c=>`<div class="line"><span>${esc(c.name)} <span class="muted">${esc(c.neighborhood||"")}</span></span><span class="muted">${esc(c.phone)}</span></div>`).join("")};
+  ["#pa","#pb","#pt","#pl"].forEach(k=>{$(k).oninput=upd;$(k).onchange=upd}); upd();
+  if($("#cx"))$("#cx").onclick=async()=>{if(!confirm("Parar as mensagens que ainda não saíram?"))return;await q(sb.from("wa_outbox").update({status:"erro",error:"cancelado"}).eq("kind","promo").eq("status","pendente"));toast("Envio parado");PAGES.promocoes(m)};
+  $("#go").onclick=async()=>{const L=pick();if(!$("#pt").value.trim()){toast("Escreva a mensagem");return}if(!L.length){toast("Ninguém nesse filtro");return}
+    if(!confirm(`Mandar a promoção pra ${L.length} cliente(s)?\n\nVai sair uma por minuto, mais ou menos (~${Math.ceil(L.length*1.1)} min). O computador com o WhatsApp da loja precisa ficar ligado.`))return;
+    try{localStorage.setItem(KEY,$("#pt").value)}catch{}
+    $("#go").disabled=true;$("#go").textContent="Colocando na fila…";
+    const rows=L.map(c=>({phone:digits(c.phone),text:text(c),kind:"promo"}));
+    for(let i=0;i<rows.length;i+=200) await q(sb.from("wa_outbox").insert(rows.slice(i,i+200)));
+    toast(`📣 ${rows.length} mensagens na fila`);PAGES.promocoes(m)};
 };
 
 /* ================= FIDELIDADE ================= */

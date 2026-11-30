@@ -159,19 +159,25 @@ async function autoTick(){
 }
 
 // fila de mensagens do painel (entregador, reenvios…): a extensão envia sozinha
-let outBusy=false;
+let outBusy=false, promoNext=0;
 async function outboxTick(){
   if(!IN_EXT||!autoHere()||outBusy) return;
   outBusy=true;
   try{
-    const r=await sb.from("wa_outbox").select("*").eq("status","pendente").gte("created_at",new Date(Date.now()-6*3600e3).toISOString()).order("id").limit(5);
+    let r=await sb.from("wa_outbox").select("*").eq("status","pendente").or("kind.is.null,kind.neq.promo").gte("created_at",new Date(Date.now()-6*3600e3).toISOString()).order("id").limit(5);
     if(r.error) return;
+    // promoções: só quando não tem mais nada, uma por vez, ~1 por minuto, das 8h às 21h (protege o número de bloqueio)
+    if(!r.data.length){const h=new Date().getHours();
+      if(h<8||h>=21||Date.now()<promoNext) return;
+      r=await sb.from("wa_outbox").select("*").eq("status","pendente").eq("kind","promo").gte("created_at",new Date(Date.now()-3*864e5).toISOString()).order("id").limit(1);
+      if(r.error||!r.data.length) return;
+      promoNext=Date.now()+45000+Math.random()*45000;}
     for(const m of r.data){
       const c=await sb.from("wa_outbox").update({status:"enviando"}).eq("id",m.id).eq("status","pendente").select();
       if(c.error||!c.data.length) continue;                 // outro computador pegou
       const ok=await sendTo(m.phone,m.text);
       await sb.from("wa_outbox").update(ok?{status:"enviado",sent_at:new Date().toISOString()}:{status:"erro",error:"não enviou"}).eq("id",m.id);
-      toast(ok?(m.kind==="entregador"?"🏍️ Pedido enviado pro entregador":"📲 Mensagem enviada"):"⚠️ Uma mensagem da fila não foi enviada");
+      toast(ok?(m.kind==="entregador"?"🏍️ Pedido enviado pro entregador":m.kind==="promo"?"📣 Promoção enviada":"📲 Mensagem enviada"):"⚠️ Uma mensagem da fila não foi enviada");
     }
   }finally{outBusy=false}
 }

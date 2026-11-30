@@ -302,6 +302,7 @@ function cartSheet(){
     const oi=openInfo(); if(!oi.open){L("#e").hidden=false;L("#e").textContent="A loja está fechada agora. "+oi.text+".";return}
     if(MESA) return mesaNome();
     if(sub()<+S.min_order){L("#e").hidden=false;L("#e").textContent="O pedido mínimo é "+brl(S.min_order)+".";return}
+    if(ck.nm&&digits(ck.tel).length>=10){if(!ck.mode)ck.mode=S.accepts_delivery?"entrega":"retirada";return step1()}   // já conhecemos o cliente neste celular
     phonePop();
   };
 }
@@ -345,6 +346,7 @@ const sumHTML=()=>`<div class="sum"><div><span>Subtotal</span><span>${brl(sub())
 function step1(){
   const a=addrOk()?ck.addr:null;
   sheet("Checkout",`${stepsHTML(1)}
+    <div class="ci"><div class="t"><b>👤 ${esc(ck.nm)}</b><div class="sub">${esc(ck.tel)}</div></div><button class="link" id="eu" style="padding:6px 0">Não é você?</button></div>
     ${S.accepts_delivery?`<button class="opt" id="m1" aria-pressed="${ck.mode==="entrega"}"><span>🛵</span><span class="t">Receber no seu endereço${a?`<small>${esc(a.street)}, ${esc(a.num)} · ${esc(nbName(a))}</small><small>${KM()?String(a.dist).replace(".",",")+" km · ":""}Taxa ${rawFee()?brl(rawFee()):"grátis"} · ${etaTxt()}</small>`:"<small>Clique aqui e informe o endereço</small>"}</span><span class="radio"></span></button>
     ${a&&ck.mode==="entrega"?`<button class="link" id="ea" style="text-align:right;padding:6px 0">Editar endereço</button>`:""}`:""}
     ${S.accepts_pickup?`<button class="opt" id="m2" aria-pressed="${ck.mode==="retirada"}"><span>🏪</span><span class="t">Retirar no estabelecimento<small>${S.address?esc(S.address)+" · ":""}pronto em ${S.prep_time_min||10} min</small></span><span class="radio"></span></button>`:""}
@@ -353,6 +355,7 @@ function step1(){
   if(m1) m1.onclick=()=>{ck.mode="entrega";a?step1():addrSheet()};
   if(m2) m2.onclick=()=>{ck.mode="retirada";step1()};
   if(ea) ea.onclick=addrSheet;
+  L("#eu").onclick=phonePop;
   L("#go").onclick=()=>{if(ck.mode==="entrega"&&!a){L("#e").hidden=false;L("#e").textContent="Informe o endereço de entrega.";return}store.set("ck",ck);step2()};
 }
 function addrSheet(){
