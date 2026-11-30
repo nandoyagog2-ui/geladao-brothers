@@ -208,7 +208,7 @@ function meView(){
     ${ck.addr?`<div class="grp">Endereço salvo</div><div class="ci"><div class="t"><b>${esc(ck.addr.street)}, ${esc(ck.addr.num)}</b><div class="sub">${esc(ck.addr.zoneName||"")} · ${esc(ck.addr.ref||"")}</div></div></div>`:""}
     <button class="btn c" id="sv" style="margin-top:16px">Salvar</button><p class="sub" id="ok" hidden style="color:var(--green)">Salvo ✓</p></main>`;
   app.querySelector("#tel").oninput=maskTel;
-  app.querySelector("#sv").onclick=()=>{ck.nm=app.querySelector("#nm").value.trim();ck.tel=app.querySelector("#tel").value;store.set("ck",ck);app.querySelector("#ok").hidden=false};
+  app.querySelector("#sv").onclick=()=>{if(!telOk(app.querySelector("#tel").value)){alert("Confira o WhatsApp: DDD + número, sem o +55. Ex.: (85) 99999-9999");return}ck.nm=app.querySelector("#nm").value.trim();ck.tel=app.querySelector("#tel").value;store.set("ck",ck);app.querySelector("#ok").hidden=false};
 }
 function navR(){
   const w=document.querySelector("#nav .wrap"); w.innerHTML="";
@@ -236,7 +236,9 @@ function sheet(title,body,foot,pop){
 function close(){layer.innerHTML="";fab()}
 const L=s=>layer.querySelector(s);
 layer.addEventListener("click",e=>{if(e.target.classList&&e.target.classList.contains("pop"))close()});
-function maskTel(e){let d=digits(e.target.value).slice(0,11);e.target.value=d.length>2?`(${d.slice(0,2)}) ${d.slice(2,7)}${d.length>7?"-"+d.slice(7):""}`:d}
+// celular certo: DDD + número (10 ou 11 dígitos; com 11 o 3º é 9). Quem digita +55 não perde mais os últimos números.
+const telOk=t=>{const d=digits(t);return d.length===10||(d.length===11&&d[2]==="9")};
+function maskTel(e){let d=digits(e.target.value);if(d.length>11&&d.startsWith("55"))d=d.slice(2);d=d.slice(0,11);e.target.value=d.length>2?`(${d.slice(0,2)}) ${d.slice(2,7)}${d.length>7?"-"+d.slice(7):""}`:d}
 
 /* ---------- produto ---------- */
 function productSheet(p,editIdx){
@@ -302,7 +304,7 @@ function cartSheet(){
     const oi=openInfo(); if(!oi.open){L("#e").hidden=false;L("#e").textContent="A loja está fechada agora. "+oi.text+".";return}
     if(MESA) return mesaNome();
     if(sub()<+S.min_order){L("#e").hidden=false;L("#e").textContent="O pedido mínimo é "+brl(S.min_order)+".";return}
-    if(ck.nm&&digits(ck.tel).length>=10){if(!ck.mode)ck.mode=S.accepts_delivery?"entrega":"retirada";return step1()}   // já conhecemos o cliente neste celular
+    if(ck.nm&&telOk(ck.tel)){if(!ck.mode)ck.mode=S.accepts_delivery?"entrega":"retirada";return step1()}   // já conhecemos o cliente neste celular
     phonePop();
   };
 }
@@ -322,11 +324,12 @@ function couponPop(){
 /* ---------- checkout ---------- */
 function phonePop(){
   sheet("",`<div class="modal"><h3>Informe seu telefone</h3><p>Ele é importante para falarmos com você caso necessário</p>
-    <input id="tel" class="in" inputmode="tel" placeholder="(00) 90000-0000" value="${esc(ck.tel||"")}" autocomplete="tel">
+    <input id="tel" class="in" inputmode="tel" placeholder="(85) 99999-9999 · DDD + número" value="${esc(ck.tel||"")}" autocomplete="tel">
     <input id="nm" class="in" style="margin-top:8px" placeholder="Seu nome" value="${esc(ck.nm||"")}" autocomplete="name">
     <p class="err" id="e" hidden></p><button class="btn c" id="ok" style="margin-top:14px">Confirmar</button><button class="link" id="cb">Voltar</button></div>`,"",true);
   L("#tel").oninput=maskTel; L("#cb").onclick=cartSheet;
-  L("#ok").onclick=()=>{const t=L("#tel").value,n=L("#nm").value.trim();if(digits(t).length<10||!n){L("#e").hidden=false;L("#e").textContent="Preencha seu nome e um telefone com DDD.";return}
+  L("#ok").onclick=()=>{const t=L("#tel").value,n=L("#nm").value.trim();if(!n){L("#e").hidden=false;L("#e").textContent="Preencha seu nome.";return}
+    if(!telOk(t)){L("#e").hidden=false;L("#e").textContent="Confira o WhatsApp: DDD + número, sem o +55. Ex.: (85) 99999-9999";return}
     ck.tel=t;ck.nm=n;if(!ck.mode)ck.mode=S.accepts_delivery?"entrega":"retirada";store.set("ck",ck);step1()};
 }
 const stepsHTML=s=>`<div class="steps">${["Entrega","Pagamento","Confirmação"].map((l,i)=>`<div class="${i<s?"on":""}"><i></i>${l}</div>`).join("")}</div>`;
