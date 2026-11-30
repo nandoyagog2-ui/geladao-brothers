@@ -263,6 +263,37 @@ PAGES.pedidos=async(m,soft)=>{
   $("#np").onclick=()=>go("novo");
   $$("[data-o]",m).forEach(b=>b.onclick=()=>orderDrawer(+b.dataset.o));
 };
+/* ---------- corrigir o endereço de um pedido (cliente digitou/marcou errado) ----------
+   Muda o endereço e o ponto no mapa do pedido. A tela do entregador pega a rota nova sozinha. */
+function editOrderAddr(o){
+  let pos=o.lat!=null&&o.lng!=null?{lat:+o.lat,lng:+o.lng}:null;
+  const F=[{k:"street",l:"Rua"},{k:"street_number",l:"Número"},{k:"neighborhood",l:"Bairro"},{k:"complement",l:"Complemento"},{k:"reference",l:"Ponto de referência"}];
+  const dr=drawer(`✏️ Endereço do pedido #${o.number}`,`${formHTML(F,o)}
+    <label class="fld"><span>Ou cole aqui a localização que o cliente mandou no WhatsApp (link do Maps ou números)</span><input class="in" id="ll" placeholder="Ex.: https://maps.google.com/?q=-3.7319,-38.5267"></label>
+    <div class="row"><button class="btn o sm" id="fx">🔎 Achar no mapa pelo endereço</button></div>
+    <p class="muted" id="lm" style="margin:0">${pos?`Ponto atual: <a target="_blank" rel="noopener" href="https://maps.google.com/?q=${pos.lat},${pos.lng}">conferir no mapa ↗</a>`:"Este pedido ainda não tem ponto no mapa."}</p>
+    ${o.customer_id?'<label class="chk"><input type="checkbox" id="sc" checked> Salvar também no cadastro do cliente (pros próximos pedidos)</label>':""}
+    <p class="muted" style="margin:0;font-size:12.5px">A taxa de entrega do pedido não muda. Se o pedido já está com o entregador, a rota nova aparece no celular dele em uns 20 segundos.</p><p class="err" id="e" hidden></p>`,
+    `<button class="btn o" id="cb">Voltar</button><button class="btn" id="sv">Salvar endereço</button>`);
+  const show=(t)=>{$("#lm",dr).innerHTML=`${t} <a target="_blank" rel="noopener" href="https://maps.google.com/?q=${pos.lat},${pos.lng}">conferir no mapa ↗</a>`};
+  const fromLink=v=>{const m=String(v).match(/(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})/);return m?{lat:+m[1],lng:+m[2]}:null};
+  $("#ll",dr).oninput=e=>{const p=fromLink(e.target.value);if(p){pos=p;show("📍 Localização do link pega.")}else if(e.target.value.trim())$("#lm",dr).textContent=/goo\.gl|maps\.app/i.test(e.target.value)?"Esse link curto não dá pra ler aqui. Abra o link, e na barra de endereço copie o link comprido (com os números), ou peça pro cliente mandar o endereço escrito.":"Não achei a localização nesse texto."};
+  const geocode=async()=>{const v=readForm(F,dr);const near=S.store_lat!=null?`&viewbox=${+S.store_lng-0.4},${+S.store_lat+0.4},${+S.store_lng+0.4},${+S.store_lat-0.4}&bounded=1`:"";
+    const tries=[[v.street,v.street_number,v.neighborhood],[v.street,v.neighborhood],[v.street,v.street_number],[v.neighborhood]].map(a=>a.filter(Boolean).join(", ")).filter(Boolean);
+    for(const t of tries){try{const r=await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=br${near}&q=${encodeURIComponent(t)}`);const j=await r.json();if(j[0])return{lat:+j[0].lat,lng:+j[0].lon,exact:t===tries[0]}}catch{}}
+    return null};
+  $("#fx",dr).onclick=async()=>{$("#lm",dr).textContent="Buscando…";const p=await geocode();if(!p){$("#lm",dr).textContent="Não achei no mapa. Confira a rua ou cole a localização do cliente.";return}pos=p;show(p.exact?"📍 Achei pelo endereço.":"📍 Achei só aproximado (rua ou bairro) — confira.")};
+  $("#cb",dr).onclick=()=>orderDrawer(o.id);
+  $("#sv",dr).onclick=async()=>{const v=readForm(F,dr);if(!v.street){$("#e",dr).hidden=false;$("#e",dr).textContent="Informe a rua.";return}
+    $("#sv",dr).disabled=true;
+    const changed=["street","street_number","neighborhood"].some(k=>(v[k]||"")!==(o[k]||""));
+    if(changed&&!fromLink($("#ll",dr).value)){const p=await geocode();if(p)pos=p}
+    const up={...v,address:[v.street,v.street_number].filter(Boolean).join(", ")};if(pos){up.lat=pos.lat;up.lng=pos.lng}
+    const r=await sb.from("orders").update(up).eq("id",o.id);
+    if(r.error){$("#sv",dr).disabled=false;$("#e",dr).hidden=false;$("#e",dr).textContent="Não salvou: "+r.error.message;return}
+    if(o.customer_id&&$("#sc",dr)&&$("#sc",dr).checked) await sb.from("customers").update({...v,address:up.address}).eq("id",o.customer_id);
+    toast("📍 Endereço do pedido corrigido");if(page==="pedidos")PAGES.pedidos($("#main"));orderDrawer(o.id)};
+}
 const WA_LABEL={em_preparo:"Pedido aceito / em preparo",saiu_entrega:"Saiu para entrega",pronto:"Pronto para retirada",concluido:"Concluído (agradecimento + avaliação)"};
 const WA_DEFAULT={em_preparo:"Olá, {nome}! 😃 Recebemos seu pedido *#{numero}* no {loja} e já estamos preparando. 🍻\nTotal: {total}",saiu_entrega:"🛵 {nome}, seu pedido *#{numero}* saiu para entrega! Já já chega aí. 🍻",pronto:"✅ {nome}, seu pedido *#{numero}* está pronto pra retirada aqui no {loja}!",concluido:"Obrigado pela preferência, {nome}! 🙏💛\nEsperamos te encontrar em breve.\nO {loja} agradece! 🍻\n\n⭐ Avalie seu pedido, leva 10 segundos:\n{link_avaliacao}"};
 const notifyOn=()=>{try{return localStorage.getItem("gb_notify")!=="off"}catch{return true}};
@@ -294,7 +325,7 @@ async function orderDrawer(id){
   const items=o.order_items.sort((a,b)=>a.id-b.id);
   const change=o.change_for?o.change_for-o.total:0;
   const addr=o.type==="delivery"?`${o.street||o.address||""}${o.street_number?", "+o.street_number:""}`:"";
-  const maps=addr?`https://maps.google.com/?q=${encodeURIComponent(addr+", "+(o.neighborhood||""))}`:"";
+  const maps=o.lat!=null&&o.lng!=null?`https://maps.google.com/?q=${o.lat},${o.lng}`:addr?`https://maps.google.com/?q=${encodeURIComponent(addr+", "+(o.neighborhood||""))}`:"";
   let next=NEXT[o.status]; if(o.status==="em_preparo") next=o.type==="delivery"?["saiu_entrega","🛵 Saiu para entrega"]:["pronto","🏪 Pronto p/ retirada"];
   if(o.status==="em_preparo"&&o.type==="balcao") next=["concluido","✔️ Concluir"];
   const wa=o.customer_phone&&digits(o.customer_phone).length>=10?waURL(o.customer_phone):"";
@@ -308,7 +339,7 @@ async function orderDrawer(id){
     ${noticeLog(o)}
     ${curWa?(AUTO?`<button class="btn o sm" id="rw" style="justify-self:start">📲 Enviar aviso de "${STATUS[o.status]}" de novo</button>`:`<a class="btn o sm" href="${curWa}" target="_blank" rel="noopener" style="justify-self:start">📲 Enviar aviso de "${STATUS[o.status]}" de novo</a>`):""}
     <div class="card"><b>👤 ${esc(o.customer_name||"Cliente balcão")}</b>${seqTag(o)?` <span style="color:var(--y);font-weight:700">· ${seqTag(o)} do cliente</span>`:""}${o.customer_phone?`<div class="muted">${esc(o.customer_phone)}</div>`:""}
-      ${o.type==="delivery"?`<div style="margin-top:8px"><b>📍 ${esc(addr)}</b><div class="muted">${esc(o.neighborhood||"")}${o.complement?" · "+esc(o.complement):""}${o.cep?" · CEP "+esc(o.cep):""}</div>${o.reference?`<div>Ref.: ${esc(o.reference)}</div>`:""}<a href="${maps}" target="_blank" rel="noopener">Abrir no mapa ↗</a></div>`:""}</div>
+      ${o.type==="delivery"?`<div style="margin-top:8px"><b>📍 ${esc(addr)}</b><div class="muted">${esc(o.neighborhood||"")}${o.complement?" · "+esc(o.complement):""}${o.cep?" · CEP "+esc(o.cep):""}</div>${o.reference?`<div>Ref.: ${esc(o.reference)}</div>`:""}<div class="row" style="margin-top:6px"><a href="${maps}" target="_blank" rel="noopener">Abrir no mapa ↗</a>${o.status!=="cancelado"&&o.status!=="concluido"?'<button class="btn o sm" id="ea">✏️ Editar endereço</button>':""}</div></div>`:""}</div>
     <div class="card">${items.map(i=>`<div class="line"><div><b>${i.qty}x</b> ${esc(i.name)}${(i.options||[]).length?`<div class="muted">${i.options.map(x=>esc(kdsOpt(x))).join(", ")}</div>`:""}${i.notes?`<div class="muted">Obs.: ${esc(i.notes)}</div>`:""}</div><b>${brl(i.total)}</b></div>`).join("")}
       <div class="line"><span class="muted">Subtotal</span><span>${brl(o.subtotal)}</span></div>
       ${o.type==="delivery"?`<div class="line"><span class="muted">Taxa de entrega</span><span>${brl(o.delivery_fee)}</span></div>`:""}
@@ -327,6 +358,7 @@ async function orderDrawer(id){
   if($("#st",dr)) $("#st",dr).onchange=e=>setSt(e.target.value,true);
   if($("#cc",dr)) $("#cc",dr).onclick=e=>{if(e.target.dataset.sure){setSt("cancelado")}else{e.target.dataset.sure=1;e.target.textContent="Confirmar cancelamento"}};
   $("#pr",dr).onclick=()=>printOrder(o,items,addr,change);
+  if($("#ea",dr)) $("#ea",dr).onclick=()=>editOrderAddr(o);
   if($("#dv",dr)) $("#dv",dr).onclick=()=>courierDrawer(o,items);
   if($("#rw",dr)) $("#rw",dr).onclick=async e=>{e.target.disabled=true;const ok=await waQueue(o.customer_phone,waText(o,o.status),"reenvio",o.id);
     if(ok)toast("📲 Na fila: a extensão do WhatsApp envia em instantes");else{toast("Rode a parte 16 do banco pra enviar sem abrir o WhatsApp");window.open(curWa,"_blank")}};
