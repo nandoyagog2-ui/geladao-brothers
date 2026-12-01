@@ -518,7 +518,7 @@ async function trackSheet(id,phone){
   if(error||!o){sheet("Detalhes do pedido",`<div class="empty">Não encontramos esse pedido.</div>`,`<button class="btn c o" data-home>Voltar ao cardápio</button>`);return}
   const t0=new Date(o.created_at), mm=o.type==="delivery"?[S.delivery_time_min,S.delivery_time_max]:[S.prep_time_min||10,(S.prep_time_min||10)+10], hm=n=>new Date(t0.getTime()+n*6e4).toTimeString().slice(0,5);
   const cancel=o.status==="cancelado";
-  sheet("Detalhes do pedido",`<div class="track"><small>Previsão de ${o.type==="delivery"?"entrega":"retirada"}</small><b>${hm(mm[0])} - ${hm(mm[1])}</b><div class="status"><i style="${cancel?"background:var(--red)":""}"></i>${STATUS[o.status]||o.status}</div></div>
+  sheet("Detalhes do pedido",`<div class="track"><small>Previsão de ${o.type==="delivery"?"entrega":"retirada"}</small><b>${hm(mm[0])} - ${hm(mm[1])}</b><div class="status"><i style="${cancel?"background:var(--red)":""}"></i>${o.status==="saiu_entrega"&&o.arrived_at?"🏍️ O entregador chegou!":STATUS[o.status]||o.status}</div></div>
     ${o.status==="saiu_entrega"&&o.courier?trackBox(o):""}
     <div class="grp">Pedido Nº ${o.number}</div>
     ${o.items.map(i=>`<div class="ci"><div class="t"><span class="q">${i.qty}x</span> ${esc(i.name)}${(i.options||[]).length?`<div class="sub">${i.options.map(x=>esc(/^\d+\/\d+ /.test(x.name)||!(x.qty>1)?x.name:x.qty+"x "+x.name)).join(", ")}</div>`:""}</div><b>${brl(i.total)}</b></div>`).join("")}
@@ -535,7 +535,7 @@ async function trackSheet(id,phone){
 }
 /* ---------- motoboy chegando (mapa ao vivo) ---------- */
 const kmB=(a,b,c,d)=>{const R=6371,r=x=>x*Math.PI/180,x=Math.sin(r(c-a)/2)**2+Math.cos(r(a))*Math.cos(r(c))*Math.sin(r(d-b)/2)**2;return 2*R*Math.asin(Math.sqrt(x))};
-function trackInfo(o){const c=o.courier;if(!(o.lat&&o.lng&&c.lat))return `🏍️ <b>${esc(c.name)}</b> está a caminho com seu pedido`;
+function trackInfo(o){const c=o.courier;if(o.arrived_at)return `🏍️ <b>${esc(c.name)}</b> chegou com seu pedido! Pode ir receber 🍻`;if(!(o.lat&&o.lng&&c.lat))return `🏍️ <b>${esc(c.name)}</b> está a caminho com seu pedido`;
   const d=kmB(c.lat,c.lng,o.lat,o.lng),min=Math.max(1,Math.round(d/22*60+1));
   return d<0.15?`🏍️ <b>${esc(c.name)}</b> está chegando! Fique de olho 👀`:`🏍️ <b>${esc(c.name)}</b> está a <b>${d<1?Math.round(d*1000)+" m":d.toFixed(1).replace(".",",")+" km"}</b> · chega em <b>~${min} min</b>`}
 function trackBox(o){return `<div class="track" style="margin-top:10px;text-align:left;padding:12px"><div id="trki" style="font-size:15px">${trackInfo(o)}</div><div id="trkm" style="height:220px;border-radius:12px;margin-top:10px;overflow:hidden;background:#222"></div></div>`}

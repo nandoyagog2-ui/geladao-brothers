@@ -393,7 +393,7 @@ async function orderDrawer(id){
   const AUTO=!!(waOnline()&&waAuto().enabled&&waAuto().types.includes(o.type));
   const nextWa=next&&next[0]&&notifyOn()&&!AUTO?waLink(o,next[0]):null, curWa=waLink(o,o.status);
   const dr=drawer(`Pedido #${o.number} ${pill(o.status)}`,`
-    ${o.courier_id?`<div class="alert" style="margin:0">🏍️ Com o entregador <b>${esc(((COURIERS||[]).find(c=>c.id===o.courier_id)||{}).name||"…")}</b>${o.dispatched_at?" desde "+hm(o.dispatched_at):""}</div>`:""}
+    ${o.courier_id?`<div class="alert" style="margin:0">🏍️ Entregador <b>${esc(((COURIERS||[]).find(c=>c.id===o.courier_id)||{}).name||"…")}</b><br><span style="font-size:12.5px">${[o.assigned_at&&"📦 recebeu "+hm(o.assigned_at),o.dispatched_at?"🛵 saída "+hm(o.dispatched_at):o.status!=="saiu_entrega"&&o.status!=="concluido"&&o.status!=="cancelado"?"⏳ aguardando ele dar SAÍDA":null,o.arrived_at&&"📍 chegou no cliente "+hm(o.arrived_at),o.delivered_at&&"✔ entregue "+hm(o.delivered_at)].filter(Boolean).join(" · ")}</span></div>`:""}
     <div class="muted">${dt(o.created_at)} · ${o.type==="delivery"?"🛵 Entrega"+(o.distance_km!=null?" · "+String(o.distance_km).replace(".",",")+" km":""):o.type==="retirada"?"🏪 Retirada":"🧾 Balcão"}</div>
     ${AUTO?'<div class="muted" style="font-size:12.5px">📲 Aviso automático ligado: a extensão do WhatsApp avisa o cliente sozinha quando o status muda.</div>':o.customer_phone&&o.type!=="balcao"?`<label class="chk"><input type="checkbox" id="nt" ${notifyOn()?"checked":""}> Avisar o cliente no WhatsApp quando eu mudar o status</label>`:""}
     ${noticeLog(o)}
@@ -412,7 +412,7 @@ async function orderDrawer(id){
     ${o.status!=="cancelado"&&o.status!=="concluido"?`<label class="fld"><span>Mudar status</span><select class="in" id="st">${Object.entries(STATUS).filter(([k])=>k!=="cancelado"||can("cancelar")).map(([k,l])=>`<option value="${k}" ${k===o.status?"selected":""}>${l}</option>`).join("")}</select></label>`:""}`,
     `${o.type==="delivery"&&o.status!=="cancelado"&&o.status!=="concluido"&&can("entregas")?`<button class="btn o" id="dv">🏍️ ${o.courier_id?"Trocar entregador":"Mandar pro entregador"}</button>`:""}${wa?`<a class="btn o" href="${wa}" target="_blank" rel="noopener">WhatsApp do cliente</a>`:""}<button class="btn o" id="pr">🖨️ Imprimir</button>
      ${o.status!=="cancelado"&&o.status!=="concluido"&&can("cancelar")?`<button class="btn r" id="cc">Cancelar</button>`:""}${next&&next[0]?(nextWa?`<a class="btn" id="nx" href="${nextWa}" target="_blank" rel="noopener">${next[1]} + 📲</a>`:`<button class="btn" id="nx">${next[1]}</button>`):""}`);
-  const setSt=async(s,reopen)=>{await q(sb.from("orders").update({status:s}).eq("id",o.id));toast(STATUS[s]);countNew();if(page==="pedidos")PAGES.pedidos($("#main"));
+  const setSt=async(s,reopen)=>{const u={status:s};if(s==="saiu_entrega"&&!o.dispatched_at)u.dispatched_at=new Date().toISOString();await q(sb.from("orders").update(u).eq("id",o.id));toast(STATUS[s]);countNew();if(page==="pedidos")PAGES.pedidos($("#main"));
     if(reopen&&!AUTO&&notifyOn()&&waLink({...o,status:s},s)) orderDrawer(o.id); else closeDr()};
   if($("#nt",dr)) $("#nt",dr).onchange=e=>{try{localStorage.setItem("gb_notify",e.target.checked?"on":"off")}catch{};orderDrawer(o.id)};
   if($("#nx",dr)) $("#nx",dr).onclick=()=>setSt(next[0]);

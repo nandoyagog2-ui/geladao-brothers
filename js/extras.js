@@ -45,8 +45,8 @@ function courierMsg(o,items){
 async function courierDrawer(o,items){
   const list=(await couriers(true)).filter(c=>c.active);
   if(!list.length){toast(OWNER()?"Cadastre os entregadores em Gestão → Entregadores":"Nenhum entregador cadastrado ainda");return}
-  const dr=drawer(`Mandar pedido #${o.number} pro entregador`,`<p class="muted" style="margin:0">Toque no entregador: ele recebe no WhatsApp o endereço, o mapa, os itens e quanto cobrar, e o cliente recebe o aviso de <b>Saiu para entrega</b>. Tudo sozinho, pela extensão do WhatsApp.</p>
-    ${list.map(c=>`<button class="btn ${o.courier_id===c.id?"":"o"}" data-cr="${c.id}" style="justify-content:space-between"><span>🏍️ ${esc(c.name)}</span><span class="muted" style="font-size:12px">${esc(c.phone||"sem telefone")}</span></button>`).join("")}
+  const dr=drawer(`Mandar pedido #${o.number} pro entregador`,`<p class="muted" style="margin:0">Toque no entregador: ele recebe no WhatsApp o endereço, o mapa, os itens e quanto cobrar, Se ele estiver com o <b>app do entregador</b> aberto, o pedido aparece no celular dele e o cliente recebe o aviso de <b>Saiu para entrega</b> quando ele tocar em <b>SAÍDA</b>. Sem o app, sai na hora.</p>
+    ${list.map(c=>`<button class="btn ${o.courier_id===c.id?"":"o"}" data-cr="${c.id}" style="justify-content:space-between"><span>🏍️ ${esc(c.name)}</span><span class="muted" style="font-size:12px">${c.at_store_at&&Date.now()-new Date(c.at_store_at)<12*3600e3?"🏪 na loja · ":c.last_seen&&Date.now()-new Date(c.last_seen)<15*60000?"📱 app aberto · ":""}${esc(c.phone||"sem telefone")}</span></button>`).join("")}
     <details><summary class="muted" style="cursor:pointer">Ver a mensagem</summary><pre style="white-space:pre-wrap;font:12.5px/1.4 inherit;background:var(--card-2);padding:10px;border-radius:8px">${esc(courierMsg(o,items))}</pre></details>`);
   $$("[data-cr]",dr).forEach(b=>b.onclick=async()=>{const c=list.find(x=>x.id==b.dataset.cr);
     let w=null, queued=false;
@@ -55,11 +55,16 @@ async function courierDrawer(o,items){
       if(waOnline()) queued=await waQueue(c.phone,courierMsg(o,items),"entregador",o.id);   // extensão ligada: vai sozinho
       else w=window.open(waURL(c.phone,courierMsg(o,items)),"_blank");                     // desligada: abre o WhatsApp
       if(!queued&&!w) w=window.open(waURL(c.phone,courierMsg(o,items)),"_blank")}
-    const up={courier_id:c.id,dispatched_at:new Date().toISOString()}; if(["novo","em_preparo","pronto"].includes(o.status))up.status="saiu_entrega";
+    // entregador com o app aberto (GPS nos últimos 15 min): ele mesmo dá a SAÍDA no celular.
+    // sem o app: sai direto como antes.
+    const now=new Date().toISOString(), waitDep=["novo","em_preparo","pronto"].includes(o.status), app=c.last_seen&&Date.now()-new Date(c.last_seen)<15*60000;
+    const up={courier_id:c.id,assigned_at:now,arrived_at:null};
+    if(["novo","em_preparo","pronto"].includes(o.status)){if(app)up.dispatched_at=null;else{up.status="saiu_entrega";up.dispatched_at=now}}
+    else if(o.status==="saiu_entrega"&&o.courier_id!==c.id)up.dispatched_at=now;
     const r=await sb.from("orders").update(up).eq("id",o.id);
-    if(r.error){toast(/courier_id|dispatched_at/.test(r.error.message)?"Rode a parte 14 do banco no Supabase":r.error.message);return}
+    if(r.error){toast(/assigned_at|arrived_at/.test(r.error.message)?"Rode a parte 32 do banco no Supabase":/courier_id|dispatched_at/.test(r.error.message)?"Rode a parte 14 do banco no Supabase":r.error.message);return}
     if(!w&&!c.phone)toast("Esse entregador está sem telefone; cadastre o WhatsApp dele");
-    toast(queued?`🏍️ Pedido #${o.number} com ${c.name} · a extensão manda pra ele e avisa o cliente`:`Pedido #${o.number} com ${c.name} 🏍️`); if(page==="pedidos")PAGES.pedidos($("#main")); orderDrawer(o.id)});
+    toast(!(waitDep&&app)?(queued?`🏍️ Pedido #${o.number} com ${c.name} · a extensão manda pra ele e avisa o cliente`:`Pedido #${o.number} com ${c.name} 🏍️`):`🏍️ Pedido #${o.number} no celular de ${c.name} · quando ele der SAÍDA, o cliente é avisado`); if(page==="pedidos")PAGES.pedidos($("#main")); orderDrawer(o.id)});
 }
 
 async function pageEntregadores(m){

@@ -46,7 +46,8 @@ async function pageAoVivo(m){
 }
 async function lvTick(m,cs){
   if(!cs){const r=await sb.from("couriers").select("*").order("name");if(r.error)return;cs=r.data}
-  const os=await q(sb.from("orders").select("id,number,status,customer_name,neighborhood,street,street_number,lat,lng,courier_id,dispatched_at,total,payment_method").eq("status","saiu_entrega").order("dispatched_at"));
+  const os=await q(sb.from("orders").select("*").in("status",["novo","em_preparo","pronto","saiu_entrega"]).eq("type","delivery").not("courier_id","is",null).order("dispatched_at"));
+  const loose0=await q(sb.from("orders").select("*").eq("status","saiu_entrega").is("courier_id",null));os.push(...loose0);
   const active=cs.filter(c=>c.active);
   const pin=(html,cls)=>L.divIcon({className:"",html:`<div class="lvpin ${cls||""}">${html}</div>`,iconSize:null,iconAnchor:[18,18]});
   const pts=[];
@@ -62,8 +63,10 @@ async function lvTick(m,cs){
   }
   const card=c=>{const mine=os.filter(o=>o.courier_id===c.id),on=fresh(c.last_seen);
     return `<div class="card grid" style="gap:6px"><div class="row" style="justify-content:space-between"><b>🏍️ ${esc(c.name)}</b><span class="pill ${on?"p-concluido":"p-inativo"}">${on?"● online":seenTxt(c.last_seen)}</span></div>
+      ${c.at_store_at&&Date.now()-new Date(c.at_store_at)<12*3600e3?`<div style="font-size:12.5px;color:var(--green);font-weight:700">🏪 Na loja desde ${hm(c.at_store_at)} · disponível</div>`:""}
       ${mine.map(o=>{const d=on&&o.lat&&o.lng?kmBetween(c.last_lat,c.last_lng,o.lat,o.lng):null;
-        return `<div class="line" data-ov="${o.id}" style="cursor:pointer"><span>📦 <b>#${o.number}</b> · ${esc(o.neighborhood||o.street||"")}<br><span class="muted" style="font-size:12px">saiu ${o.dispatched_at?hm(o.dispatched_at)+" ("+Math.round((Date.now()-new Date(o.dispatched_at))/60000)+" min)":""}</span></span><b style="color:var(--y)">${d!=null?kmTxt(d)+"<br><small class=muted>~"+Math.max(1,Math.round(d/22*60+1))+" min</small>":""}</b></div>`}).join("")||'<span class="muted" style="font-size:12.5px">Sem entrega agora.</span>'}
+        const stg=o.status!=="saiu_entrega"?`⏳ pegar na loja${o.assigned_at?" · recebeu "+hm(o.assigned_at):""}`:o.arrived_at?`📍 <b style="color:var(--green)">chegou no cliente ${hm(o.arrived_at)}</b>`:`🛵 saiu ${o.dispatched_at?hm(o.dispatched_at)+" ("+Math.round((Date.now()-new Date(o.dispatched_at))/60000)+" min)":""}`;
+        return `<div class="line" data-ov="${o.id}" style="cursor:pointer"><span>📦 <b>#${o.number}</b> · ${esc(o.neighborhood||o.street||"")}<br><span class="muted" style="font-size:12px">${stg}</span></span><b style="color:var(--y)">${d!=null?kmTxt(d)+"<br><small class=muted>~"+Math.max(1,Math.round(d/22*60+1))+" min</small>":""}</b></div>`}).join("")||'<span class="muted" style="font-size:12.5px">Sem entrega agora.</span>'}
       <button class="btn o sm" data-lk="${c.id}" style="justify-self:start">🔗 Link do celular dele</button></div>`};
   const loose=os.filter(o=>!o.courier_id);
   $("#lvl",m).innerHTML=`${active.map(card).join("")||`<div class="card"><b>Nenhum entregador cadastrado.</b><p class="muted" style="margin:4px 0 0">Cadastre em Gestão → Entregadores.</p></div>`}
