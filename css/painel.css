@@ -186,3 +186,8 @@ td.num,.line>b{white-space:nowrap}
 .lvpin.cr{background:#3DDC84;color:#111;border-color:#111;font-size:13.5px}
 .lvpin.cr.old{background:#666;color:#eee}
 .lvdark{filter:invert(1) hue-rotate(180deg) brightness(.9) contrast(.9)}
+/* caixa offline: faixa de aviso no topo */
+#offbar{position:sticky;top:0;z-index:55;padding:8px 14px;font-size:13px;text-align:center;cursor:pointer;line-height:1.35}
+#offbar.off{background:#b3261e;color:#fff}
+#offbar.sync{background:#1f6feb;color:#fff}
+#offbar.warn{background:var(--y);color:var(--ink)}

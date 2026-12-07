@@ -90,7 +90,11 @@ window.addEventListener("message",e=>{if(!String(e.origin).startsWith("chrome-ex
 const loginUser=v=>String(v||"").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/\s+/g,".").replace(/[^a-z0-9._-]/g,"");
 const loginEmail=v=>String(v||"").includes("@")?String(v).trim().toLowerCase():loginUser(v)+"@equipe.geladao.app";
 async function boot(){
-  const {data:{session}}=await sb.auth.getSession();
+  // caixa offline: se já entrou neste computador antes e está sem internet, abre direto no caixa
+  const prof=OFF.loadProfile();
+  if(prof&&!(await OFF.check())) return shellOffline(prof);
+  let session=null; try{session=(await sb.auth.getSession()).data.session}catch{}
+  if(!session&&prof&&!(await OFF.check())) return shellOffline(prof);
   session?shell():loginView();
 }
 function loginView(msg){
@@ -100,7 +104,7 @@ function loginView(msg){
     <p class="err" id="e" ${msg?"":"hidden"}>${esc(msg||"")}</p><button class="btn" id="go">Entrar</button></form></div>`;
   $("#lf").onsubmit=async e=>{e.preventDefault();$("#go").disabled=true;
     const {error}=await sb.auth.signInWithPassword({email:loginEmail($("#em").value),password:$("#pw").value});
-    if(error){$("#go").disabled=false;$("#e").hidden=false;$("#e").textContent="Usuário ou senha incorretos.";return}
+    if(error){$("#go").disabled=false;$("#e").hidden=false;$("#e").textContent=OFF.isNetErr(error)?"Sem internet agora. Pra usar o caixa offline, o login precisa ter sido feito neste computador antes, com internet.":"Usuário ou senha incorretos.";return}
     shell();};
 }
 
@@ -127,8 +131,10 @@ const can=k=>OWNER()||(ME.perms||[]).includes(k);
 const canSee=p=>OWNER()||p==="caixa"||p==="ia"||(["pedidos","novo","historico","estoque","clientes","cozinha","mesas"].includes(p)&&can(p))||(p==="aovivo"&&(can("entregas")||can("pedidos")))||(p==="devolucoes"&&can("devolucao"))||(p==="inventario"&&can("inventario"))||(p==="validades"&&(can("inventario")||can("estoque")));
 const home=()=>canSee("pedidos")?"pedidos":!OWNER()&&can("mesas")?"mesas":!OWNER()&&can("cozinha")?"cozinha":"caixa";
 async function loadMe(){
-  const {data:{user}}=await sb.auth.getUser(); ME.email=user?user.email:""; ME.id=user?user.id:null;
+  const gu=await sb.auth.getUser(); if(gu.error&&OFF.isNetErr(gu.error)) throw gu.error;
+  const user=gu.data&&gu.data.user; if(!user) throw new Error("Sessão expirada"); ME.email=user.email||""; ME.id=user.id;
   const r=await sb.from("staff").select("*").eq("user_id",user.id).maybeSingle();
+  if(r.error&&OFF.isNetErr(r.error)) throw r.error;
   if(r.error){ME.role="dono";ME.name=ME.email.split("@")[0];return true}   // parte 9 ainda não rodada: tudo liberado
   if(!r.data||!r.data.active){ME.block=r.data?"bloqueado":"sem_cadastro";try{const a0=await sb.rpc("my_access");ME.admin=!!(a0.data&&a0.data.admin)}catch{}return false}
   const a=await sb.rpc("my_access");
@@ -147,9 +153,21 @@ async function setOpen(v){
   if(r.error&&/set_store_open|function/i.test(r.error.message)) return q(sb.from("store_settings").update({is_open:v}).eq("id",SID()));
   if(r.error) throw (toast(r.error.message),r.error);
 }
+let OFFLINE_BOOT=false;
+function shellOffline(prof){
+  OFFLINE_BOOT=true; OFF.set(false);
+  Object.assign(ME,prof.me||{}); S=prof.s||{};
+  shellUI();
+}
 async function shell(){
-  if(!(await loadMe())){root.innerHTML=`<div class="login"><div class="card grid" style="max-width:380px">${ME.block==="fora_horario"?`<h1>Fora do seu horário</h1><p>Oi, ${esc(ME.name)}! Seu horário de trabalho é <b>${esc(schedTxt(ME.schedule))}</b>. Você pode entrar até 30 minutos antes de começar.</p>`:ME.block==="loja_bloqueada"?`<h1>Loja bloqueada</h1><p>O sistema da loja <b>${esc(ME.storeName||"")}</b> está bloqueado no momento. Fale com o suporte do sistema pra regularizar.</p>`:ME.block==="bloqueado"?`<h1>Acesso bloqueado</h1><p>O seu acesso foi bloqueado pelo dono da loja.</p>`:`<h1>Acesso bloqueado</h1><p>O login <b>${esc(ME.email)}</b> ainda não foi liberado. Peça pro dono da loja liberar em <b>Equipe e acessos</b>.</p>`}${ME.admin?'<a class="btn o" href="/admin/">🏢 Painel do dono do sistema</a>':""}<button class="btn" id="lo">Sair</button></div></div>`;$("#lo").onclick=async()=>{await sb.auth.signOut();location.reload()};return}
-  S=await q(sb.from("store_settings").select("*").eq("id",SID()).single());
+  let ok;
+  try{ok=await loadMe()}catch(e){const pf=OFF.loadProfile();if(pf&&(OFF.isNetErr(e)||!(await OFF.check())))return shellOffline(pf);if(/expirada/.test(e.message||""))return loginView();throw e}
+  if(!ok){root.innerHTML=`<div class="login"><div class="card grid" style="max-width:380px">${ME.block==="fora_horario"?`<h1>Fora do seu horário</h1><p>Oi, ${esc(ME.name)}! Seu horário de trabalho é <b>${esc(schedTxt(ME.schedule))}</b>. Você pode entrar até 30 minutos antes de começar.</p>`:ME.block==="loja_bloqueada"?`<h1>Loja bloqueada</h1><p>O sistema da loja <b>${esc(ME.storeName||"")}</b> está bloqueado no momento. Fale com o suporte do sistema pra regularizar.</p>`:ME.block==="bloqueado"?`<h1>Acesso bloqueado</h1><p>O seu acesso foi bloqueado pelo dono da loja.</p>`:`<h1>Acesso bloqueado</h1><p>O login <b>${esc(ME.email)}</b> ainda não foi liberado. Peça pro dono da loja liberar em <b>Equipe e acessos</b>.</p>`}${ME.admin?'<a class="btn o" href="/admin/">🏢 Painel do dono do sistema</a>':""}<button class="btn" id="lo">Sair</button></div></div>`;$("#lo").onclick=async()=>{await sb.auth.signOut();location.reload()};return}
+  try{S=await q(sb.from("store_settings").select("*").eq("id",SID()).single())}catch(e){const pf=OFF.loadProfile();if(pf&&OFF.isNetErr(e))return shellOffline(pf);throw e}
+  OFF.saveProfile({role:ME.role,name:ME.name,email:ME.email,id:ME.id,perms:ME.perms,store_id:ME.store_id,store_slug:ME.store_slug,domain:ME.domain},S);
+  shellUI();
+}
+function shellUI(){
   root.innerHTML=`<div class="mobilebar"><button class="x" id="mb" aria-label="Menu">☰</button><b>${esc(S.name)}</b></div>
   <div class="shell"><aside class="side" id="side"><div class="brand"><div class="lg">${S.logo_url?`<img src="${esc(S.logo_url)}" alt="">`:"GB"}</div><div><b>${esc(S.name)}</b><small>${esc(ME.name)} · ${OWNER()?"Dono":"Funcionário"}</small></div></div>
     <button class="openbtn" id="ob"></button><button class="openbtn off" id="snd"></button><button class="openbtn off" id="wab"></button><nav class="menu" id="menu"></nav>
@@ -158,12 +176,21 @@ async function shell(){
   $("#mb").onclick=()=>$("#side").classList.toggle("open");
   $("#side").onclick=e=>{if(e.target.id==="side")$("#side").classList.remove("open")};
   $("#lo").onclick=async()=>{
+    if(OFF.isOff()){toast("Sem internet agora. Pra sair, espere a internet voltar (senão o caixa offline não abre).");return}
     const r=await sb.from("cash_sessions").select("id,user_id,operator").is("closed_at",null).limit(1);
     const mine=r.data&&r.data[0]&&(r.data[0].user_id?r.data[0].user_id===ME.id:r.data[0].operator===ME.name);
     if(mine&&!confirm("Seu caixa ainda está ABERTO. O certo é fechar o caixa antes de sair.\n\nSair mesmo assim?")){go("caixa");return}
     await sb.auth.signOut();location.reload()};
-  $("#swu").onclick=()=>switchUser();
+  $("#swu").onclick=()=>OFF.isOff()?toast("Sem internet: pra trocar de funcionário, feche o caixa e abra outro."):switchUser();
   if(window.PRN) PRN.cfg().user=ME.name;
+  OFF.banner();
+  if(OFFLINE_BOOT){   // aberto sem internet: só o caixa; quando a internet voltar, envia tudo e recarrega o painel completo
+    $("#ob").hidden=true;$("#wab").hidden=true;$("#snd").hidden=true;
+    $("#lo").onclick=()=>toast("Sem internet agora. Pra sair, espere a internet voltar.");
+    $("#swu").onclick=()=>toast("Sem internet: o próximo funcionário abre o caixa dele em Caixa → Fechar caixa → Abrir outro caixa.");
+    OFF.onChange(async v=>{if(!v)return;await OFF.sync();if(!window.__cxBusy&&!ov.innerHTML)location.reload();else toast("🟢 Internet voltou! Termine esta venda: depois o painel atualiza sozinho.")});
+    menu(); go("caixa"); return;
+  }
   lotsSoon();
   $("#ob").onclick=async()=>{S.is_open=!S.is_open;await setOpen(S.is_open);openBtn();toast(S.is_open?"Loja aberta":"Loja fechada")};
   $("#snd").onclick=e=>{e.stopPropagation();unlockAudio();soundDrawer()};
@@ -192,8 +219,10 @@ PAGES.ia=m=>pageIA(m);
 // leitor de código de barras (USB): no caixa, se nada estiver selecionado, os números vão direto pra busca
 document.addEventListener("keydown",e=>{if(page!=="caixa"||ov.innerHTML)return;const t=document.activeElement;if(t&&/INPUT|TEXTAREA|SELECT/.test(t.tagName))return;
   const ps=$("#ps");if(ps&&/^[0-9]$/.test(e.key)){ps.focus();}});
-function go(p){if(!PAGES[p]||!canSee(p))p=home();if(p!==page){const mm=$("#main");if(mm)mm._tab=null}page=p;location.hash=p;menu();closeDr();const m=$("#main");m.innerHTML='<div class="empty">Carregando…</div>';PAGES[p](m).catch(e=>{m.innerHTML=`<div class="empty">Não foi possível carregar. ${esc(e.message||"")}</div>`})}
+function go(p){if(!PAGES[p]||!canSee(p))p=home();window.__cxBusy=false;
+  if(OFF.isOff()&&p!=="caixa"){page=p;location.hash=p;menu();closeDr();$("#main").innerHTML=`<div class="top"><h1>Sem internet</h1></div><div class="card grid" style="max-width:520px"><b style="font-size:16px">🔴 A internet caiu</b><p class="muted" style="margin:0">Enquanto estiver sem internet, só o <b>Caixa</b> funciona (vender, sangria, abrir e fechar turno). Tudo fica guardado neste computador e vai pro sistema sozinho quando a internet voltar.</p><button class="btn" id="gocx">💰 Ir pro caixa</button></div>`;$("#gocx").onclick=()=>go("caixa");return}if(p!==page){const mm=$("#main");if(mm)mm._tab=null}page=p;location.hash=p;menu();closeDr();const m=$("#main");m.innerHTML='<div class="empty">Carregando…</div>';PAGES[p](m).catch(e=>{m.innerHTML=`<div class="empty">Não foi possível carregar. ${esc(e.message||"")}</div>`})}
 
+window.addEventListener("vyntra-sync",()=>{if(page==="caixa"&&!window.__cxBusy&&!ov.innerHTML&&!OFFLINE_BOOT){const m=$("#main");if(m)PAGES.caixa(m).catch(()=>{})}});
 /* ---------- avisos de pedido novo ---------- */
 let audioCtx=null, soundOn=(()=>{try{return localStorage.getItem("gb_sound")!=="off"}catch{return true}})(), lastNew=null;
 function unlockAudio(){if(!audioCtx){try{audioCtx=new (window.AudioContext||window.webkitAudioContext)()}catch{}}if(audioCtx&&audioCtx.state==="suspended")audioCtx.resume();soundBtn()}
@@ -1041,23 +1070,43 @@ PAGES.estoque=async m=>{
 };
 
 /* ================= CAIXA ================= */
+/* caixa offline: busca no servidor; se a internet caiu, usa o que está guardado neste computador */
+async function cxq(p){const {data,error}=await p;if(error){if(OFF.isNetErr(error)){OFF.set(false);const e=new Error("Sem internet");e.offline=true;throw e}console.error(error);toast("Erro: "+error.message);throw error}return data}
+const cxKey=(o)=>o.uuid?"u"+o.uuid:"s"+o.id;
 PAGES.caixa=async m=>{
-  const open=(await q(sb.from("cash_sessions").select("*").is("closed_at",null).order("opened_at",{ascending:false}).limit(1)))[0];
-  const {data:{user}}=await sb.auth.getUser(); const email=(user&&user.email)||"";
+  const KK=k=>OFF.K(k,SID());
+  let open=null;
+  if(!OFF.isOff()){
+    try{await OFF.sync();
+      const o=(await cxq(sb.from("cash_sessions").select("*").is("closed_at",null).order("opened_at",{ascending:false}).limit(1)))[0];
+      open=o?{...o,uuid:o.client_uuid||null}:null;
+      await OFF.kvSet(KK("cur"),open?{id:open.id,uuid:open.uuid,opened_at:open.opened_at,operator:open.operator,opening_amount:open.opening_amount,user_id:open.user_id,opened_by:open.opened_by,closed_at:null}:null);
+    }catch(e){if(!e.offline)throw e}
+  }
+  if(OFF.isOff()){const cur=await OFF.kvGet(KK("cur"));open=cur&&!cur.closed_at?cur:null}
+  const email=ME.email||"";
   if(!open){
-    let past=await q(sb.from("cash_sessions").select("*").not("closed_at","is",null).order("opened_at",{ascending:false}).limit(30));
+    let past=[];
+    if(!OFF.isOff()){try{past=await cxq(sb.from("cash_sessions").select("*").not("closed_at","is",null).order("opened_at",{ascending:false}).limit(30));await OFF.kvSet(KK("past"),past)}catch(e){if(!e.offline)throw e}}
+    if(OFF.isOff()) past=(await OFF.kvGet(KK("past")))||[];
+    const loc=((await OFF.kvGet(KK("turnos")))||[]).filter(t=>!past.some(x=>(x.client_uuid&&x.client_uuid===t.uuid)||(t.id&&x.id===t.id)));
+    past=loc.concat(past).sort((a,b)=>new Date(b.opened_at)-new Date(a.opened_at)).slice(0,30);
     if(!OWNER()) past=past.filter(s=>s.user_id?s.user_id===ME.id:s.operator===ME.name).slice(0,10);
-    m.innerHTML=`<div class="top"><h1>Caixa</h1></div><div class="grid g2"><div class="card grid" style="align-content:start"><b style="font-size:16px">🔒 Caixa fechado · abrir turno</b>
+    m.innerHTML=`<div class="top"><h1>Caixa</h1></div><div class="grid g2"><div class="card grid" style="align-content:start"><b style="font-size:16px">🔒 Caixa fechado · abrir turno</b>${OFF.isOff()?'<p class="alert" style="margin:0">🔴 Sem internet: o turno abre neste computador e vai pro sistema quando a internet voltar.</p>':""}
         <label class="fld"><span>Quem está abrindo o caixa (funcionário)</span><input class="in" id="op" placeholder="Ex.: João" value="${esc(ME.name||"")}" ${OWNER()?"":"readonly"}></label>
         <label class="fld"><span>Dinheiro na gaveta pra começar (troco)</span><input class="in" id="oa" inputmode="decimal" placeholder="0,00"></label>
         <p class="err" id="e" hidden></p><button class="btn" id="abx">🔓 Abrir caixa</button>
         <p class="muted" style="margin:0;font-size:12px">Com o caixa aberto aparece a tela de venda no balcão, com todos os produtos.</p></div>
-      <div class="card"><b>Turnos anteriores</b>${past.map(s=>{const dif=s.expected_amount!=null?+s.closing_amount-+s.expected_amount:null;return `<div class="line"><span>👤 ${esc(s.operator||"—")} · ${dt(s.opened_at)} → ${hm(s.closed_at)}</span><span style="text-align:right"><b>${brl(s.closing_amount)}</b>${dif!=null&&Math.abs(dif)>=0.01?`<div style="font-size:12px;color:${dif<0?"var(--red)":"var(--green)"}">${dif<0?"faltou":"sobrou"} ${brl(Math.abs(dif))}</div>`:""}</span></div>`}).join("")||'<p class="muted">Nenhum ainda.</p>'}</div></div>`;
+      <div class="card"><b>Turnos anteriores</b>${past.map(s=>{const dif=s.expected_amount!=null?+s.closing_amount-+s.expected_amount:null;return `<div class="line"><span>👤 ${esc(s.operator||"—")} · ${dt(s.opened_at)} → ${hm(s.closed_at)}${s._local?' · <small class="muted">offline</small>':""}</span><span style="text-align:right"><b>${brl(s.closing_amount)}</b>${dif!=null&&Math.abs(dif)>=0.01?`<div style="font-size:12px;color:${dif<0?"var(--red)":"var(--green)"}">${dif<0?"faltou":"sobrou"} ${brl(Math.abs(dif))}</div>`:""}</span></div>`}).join("")||'<p class="muted">Nenhum ainda.</p>'}</div></div>`;
     $("#abx").onclick=async()=>{const op=$("#op").value.trim();if(!op){$("#e").hidden=false;$("#e").textContent="Informe quem está abrindo o caixa.";return}
       try{localStorage.setItem("gb_operador",op)}catch{}
       $("#abx").disabled=true;
-      try{await q(sb.from("cash_sessions").insert({opening_amount:num($("#oa").value)||0,operator:op,opened_by:email}));toast("Caixa aberto · bom turno, "+op+"!");PAGES.caixa(m)}
-      catch(err){$("#abx").disabled=false;$("#e").hidden=false;$("#e").textContent="Não foi possível abrir: "+err.message+(/operator|column/i.test(err.message)?" · rode a parte 8 do banco no Supabase.":"")}};
+      const oa=num($("#oa").value)||0;
+      if(OFF.isOff()){const ses={id:null,uuid:OFF.uuid(),opened_at:new Date().toISOString(),operator:op,opening_amount:oa,user_id:ME.id,opened_by:email,closed_at:null,_local:true};
+        await OFF.add("session",{opened_at:ses.opened_at,operator:op,opening_amount:oa,opened_by:email,user_id:ME.id},{uuid:ses.uuid});
+        await OFF.kvSet(KK("cur"),ses);toast("Caixa aberto (offline) · bom turno, "+op+"!");PAGES.caixa(m);return}
+      try{await cxq(sb.from("cash_sessions").insert({opening_amount:oa,operator:op,opened_by:email}));toast("Caixa aberto · bom turno, "+op+"!");PAGES.caixa(m)}
+      catch(err){if(err.offline){$("#abx").disabled=false;toast("🔴 A internet caiu. Toque em Abrir caixa de novo (vai abrir offline).");return}$("#abx").disabled=false;$("#e").hidden=false;$("#e").textContent="Não foi possível abrir: "+err.message+(/operator|column/i.test(err.message)?" · rode a parte 8 do banco no Supabase.":"")}};
     return;
   }
   // ---------- caixa de outra pessoa ainda aberto ----------
@@ -1072,10 +1121,16 @@ PAGES.caixa=async m=>{
   }
   const forceClose=m._force==="close"; m._force=null;
   // ---------- caixa aberto: PDV ----------
-  const [cats,prods,custs]=await Promise.all([q(sb.from("categories").select("id,name").eq("active",true).order("sort_order")),
-    q(sb.from("products").select("*").eq("status","ativo").order("name")),
-    q(sb.from("customers").select("id,name,phone").order("name").limit(3000))]);
-  const allP=await q(sb.from("products").select("id,stock_qty,track_stock"));
+  let cats,prods,custs,allP;
+  if(!OFF.isOff()){try{[cats,prods,custs,allP]=await Promise.all([cxq(sb.from("categories").select("id,name").eq("active",true).order("sort_order")),
+    cxq(sb.from("products").select("*").eq("status","ativo").order("name")),
+    cxq(sb.from("customers").select("id,name,phone").order("name").limit(3000)),
+    cxq(sb.from("products").select("id,stock_qty,track_stock"))]);
+    OFF.kvSet(KK("snap"),{cats,prods,custs,allP,at:new Date().toISOString()})}catch(e){if(!e.offline)throw e}}
+  if(OFF.isOff()&&!prods){const sn=await OFF.kvGet(KK("snap"));
+    if(!sn){m.innerHTML=`<div class="top"><h1>Caixa</h1></div><div class="card" style="max-width:560px"><b>🔴 Sem internet</b><p class="muted">Este computador ainda não guardou a lista de produtos. Isso acontece sozinho na primeira vez que o caixa é aberto <b>com internet</b> aqui.</p></div>`;return}
+    ({cats,prods,custs,allP}=sn)}
+  const saveSnap=()=>OFF.kvSet(KK("snap"),{cats,prods,custs,allP,at:new Date().toISOString()});
   const SEE=can("resumo");   // funcionário sem essa permissão fecha o caixa "às cegas" (não vê o valor esperado)
   const PM=[...new Set(["Pix","Dinheiro","Cartão de crédito","Cartão de débito"].concat(S.payment_methods||[]))].concat(can("fiado_vender")?["Fiado"]:[]);
   const ico=x=>/pix/i.test(x)?"⚡":/dinheiro/i.test(x)?"💵":/fiado/i.test(x)?"📒":"💳";
@@ -1089,8 +1144,17 @@ PAGES.caixa=async m=>{
   const pr=p=>{if(!PROMO)return +p.price;const qn=cart.filter(i=>i.p===p).reduce((s,i)=>s+i.n,0);let b=base(p);(p.price_tiers||[]).forEach(x=>{if(qn>=x.min_qty&&+x.price<b)b=+x.price});return b};
   const sub=()=>cart.reduce((s,i)=>s+pr(i.p)*i.n,0), tot=()=>Math.max(0,sub()-(num(disc)||0));
   const stockOf=p=>{if(p.stock_parent_id){const par=allP.find(x=>x.id===p.stock_parent_id);return par&&par.track_stock?Math.floor(+par.stock_qty/(+p.stock_factor||1)):null}return p.track_stock?+p.stock_qty:null};
+  const SK=cxKey(open);
   async function summary(){
-    const [ords,mv]=await Promise.all([q(sb.from("orders").select("*").gte("created_at",open.opened_at).neq("status","cancelado").order("created_at",{ascending:false})),q(sb.from("cash_movements").select("*").eq("session_id",open.id).order("created_at",{ascending:false}))]);
+    let ords=null,mv=null,fresh=false;
+    if(!OFF.isOff()){try{[ords,mv]=await Promise.all([cxq(sb.from("orders").select("*").gte("created_at",open.opened_at).neq("status","cancelado").order("created_at",{ascending:false})),open.id?cxq(sb.from("cash_movements").select("*").eq("session_id",open.id).order("created_at",{ascending:false})):[]]);
+      OFF.kvSet(KK("sm:"+SK),{ords,mv});fresh=true}catch(e){if(!e.offline)throw e}}
+    if(!ords){const sn=(await OFF.kvGet(KK("sm:"+SK)))||{ords:[],mv:[]};ords=sn.ords||[];mv=sn.mv||[]}
+    // junta o que foi lançado offline neste computador e ainda não apareceu no sistema
+    const so=new Set(ords.map(o=>o.client_uuid).filter(Boolean)), sm=new Set(mv.map(x=>x.client_uuid).filter(Boolean));
+    const lv=((await OFF.kvGet(KK("lv:"+SK)))||[]).filter(o=>!so.has(o.client_uuid)), lm=((await OFF.kvGet(KK("lm:"+SK)))||[]).filter(x=>!sm.has(x.client_uuid));
+    if(fresh){OFF.kvSet(KK("lv:"+SK),lv);OFF.kvSet(KK("lm:"+SK),lm)}   // o que já chegou no sistema sai da lista local
+    ords=lv.concat(ords).sort((a,b)=>new Date(b.created_at)-new Date(a.created_at)); mv=lm.concat(mv).sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
     const done=ords.filter(o=>o.status==="concluido");
     const byPay={}; done.forEach(o=>{const ps=Array.isArray(o.payments)&&o.payments.length?o.payments:[{method:o.payment_method||"—",amount:+o.total}];ps.forEach(x=>byPay[x.method]=(byPay[x.method]||0)+ +x.amount)});
     const cash=Object.entries(byPay).filter(([k])=>/dinheiro/i.test(k)).reduce((s,[,v])=>s+v,0);
@@ -1103,8 +1167,8 @@ PAGES.caixa=async m=>{
   const KL={entrada:"Entrada",saida:"Saída / despesa",sangria:"Sangria (retirada)",suprimento:"Suprimento (reforço)"};
   const draw=()=>{
     const list=prods.filter(p=>(!cat||String(p.category_id)===cat)&&(!term||p.name.toLowerCase().includes(term)||(p.barcode&&String(p.barcode).includes(term)))).slice(0,120);
-    const t=tot(), isCash=/dinheiro/i.test(pay), tr=num(troco);
-    m.innerHTML=`<div class="top"><div><h1>Caixa · venda no balcão</h1><div class="muted">🟢 Aberto por <b>${esc(open.operator||"—")}</b> desde ${dt(open.opened_at)} · ${SM.done.length} venda(s)${SEE?` · <b style="color:var(--y)">${brl(SM.done.reduce((s,o)=>s+ +o.total,0))}</b>`:""}</div></div>
+    const t=tot(), isCash=/dinheiro/i.test(pay), tr=num(troco); window.__cxBusy=cart.length>0;
+    m.innerHTML=`<div class="top"><div><h1>Caixa · venda no balcão${OFF.isOff()?' <span class="pill p-cancelado" style="vertical-align:middle">🔴 OFFLINE</span>':""}</h1><div class="muted">🟢 Aberto por <b>${esc(open.operator||"—")}</b> desde ${dt(open.opened_at)} · ${SM.done.length} venda(s)${SEE?` · <b style="color:var(--y)">${brl(SM.done.reduce((s,o)=>s+ +o.total,0))}</b>`:""}</div></div>
       <div class="row"><button class="btn o" id="prnb">${PRN.badge()}</button><button class="btn o" id="mvl">📋 Movimentação</button><button class="btn o" id="mvb">💸 Sangria / suprimento</button><button class="btn o" id="swc">🔄 Trocar usuário</button><button class="btn r" id="fc">🔒 Fechar caixa</button></div></div>
     <div class="cat2" style="grid-template-columns:minmax(0,1fr) 380px">
       <div class="grid" style="align-content:start;gap:10px">
@@ -1167,11 +1231,24 @@ PAGES.caixa=async m=>{
     $("#cs").onchange=e=>{const v=e.target.value;cli=custs.find(c=>(c.name+" · "+(c.phone||""))===v)||(v.trim()?{name:v.trim(),phone:/\d{8,}/.test(digits(v))?v.trim():""}:null)};
     if($("#pi"))$("#pi").onchange=e=>printIt=e.target.checked;
     if($("#cx"))$("#cx").onclick=()=>{cart=[];disc="";troco="";cli=null;draw()};
-    $$("[data-o]",m).forEach(r=>r.onclick=()=>orderDrawer(+r.dataset.o));
+    $$("[data-o]",m).forEach(r=>r.onclick=()=>openSale(r.dataset.o));
     $("#mvb").onclick=movDrawer; $("#fc").onclick=closeDrawer;
-    $("#mvl").onclick=async()=>{SM=await summary();cashMoves(open,SM,SEE)}; $("#swc").onclick=()=>switchUser();
+    $("#mvl").onclick=async()=>{SM=await summary();cashMoves(open,SM,SEE)}; $("#swc").onclick=()=>OFF.isOff()?toast("Sem internet: pra trocar de funcionário, feche este caixa e abra outro (Fechar caixa → Abrir outro caixa)."):switchUser();
     $("#fz").onclick=finish;
   };
+  // venda feita offline (ainda não está no sistema): mostra os detalhes guardados aqui
+  function openSale(id){
+    id=String(id);
+    if(id.startsWith("L:")){const o=SM.ords.find(x=>String(x.id)===id);if(!o)return;
+      const dr=drawer("Venda "+esc(o.number)+" · offline",`<p class="muted" style="margin-top:0">${dt(o.created_at)} · guardada neste computador · vai pro sistema sozinha quando a internet voltar</p>
+        ${o.items.map(i=>`<div class="line"><span>${i.qty}x ${esc(i.name)}</span><span>${brl(i.unit_price*i.qty)}</span></div>`).join("")}
+        ${+o.discount?`<div class="line"><span class="muted">Desconto</span><span>− ${brl(o.discount)}</span></div>`:""}<div class="line big"><span>Total</span><span class="price">${brl(o.total)}</span></div>
+        <div class="line"><span class="muted">Pagamento</span><span>${esc(o.payment_method||"")}</span></div>${o.customer_phone?`<div class="line"><span class="muted">Cliente</span><span>${esc(o.customer_name)}</span></div>`:""}`,
+        `<button class="btn o" id="rp">🖨️ Imprimir de novo</button>`);
+      $("#rp",dr).onclick=()=>printOrder(o,o.items.map(i=>({...i,total:Math.round(i.unit_price*i.qty*100)/100})),"",o.change_for?o.change_for-o.total:0);return}
+    if(OFF.isOff()){toast("Sem internet: os detalhes desta venda aparecem quando a internet voltar.");return}
+    orderDrawer(+id);
+  }
   function add(p){if(!p)return;const i=cart.find(x=>x.p===p);i?i.n++:cart.push({p,n:1})}
   function onCode(code){
     code=String(code||"").trim(); if(!code) return;
@@ -1211,6 +1288,7 @@ PAGES.caixa=async m=>{
     }
     if(hasFiado()&&!(cli&&digits(cli.phone).length>=10)) return err("No fiado, escolha um cliente cadastrado com telefone.");
     $("#fz").disabled=true;
+    if(OFF.isOff()) return finishOffline(ps,method,chg,note);
     try{
       const r=await q(sb.rpc("create_order",{p:{customer_name:cli?cli.name:"Venda balcão",customer_phone:cli?cli.phone||"":"",type:"balcao",payment_method:method,
         change_for:chg,discount_override:num(disc)?String(num(disc)):"",notes:"Atendente: "+(open.operator||"")+note,
@@ -1226,13 +1304,45 @@ PAGES.caixa=async m=>{
         if(ask) setTimeout(()=>askPrint(r.number,r.total,doPrint),0); else await doPrint()}
       cart.forEach(i=>{const tgt=i.p.stock_parent_id?allP.find(x=>x.id===i.p.stock_parent_id):allP.find(x=>x.id===i.p.id);if(tgt&&tgt.track_stock)tgt.stock_qty=+tgt.stock_qty-i.n*(i.p.stock_parent_id?(+i.p.stock_factor||1):1)});
       cart=[];disc="";troco="";cli=null;parts=[];split=false; SM=await summary(); draw(); $("#ps").focus();
-    }catch(x){$("#fz").disabled=false;err(x.message)}
+    }catch(x){$("#fz").disabled=false;
+      if(x.offline||OFF.isNetErr(x)){OFF.set(false);draw();$("#e").hidden=false;$("#e").textContent="🔴 A internet caiu agora. O caixa passou pro modo offline: confira a venda e toque em FINALIZAR VENDA de novo.";return}
+      err(x.message)}
+  }
+  // venda sem internet: guarda neste computador (com código único) e manda pro sistema quando a internet voltar
+  async function finishOffline(ps,method,chg,note){
+    try{
+      const u=OFF.uuid(), number=await OFF.nextNum(), now=new Date().toISOString();
+      const items=cart.map(i=>({product_id:i.p.id,name:i.p.name,qty:i.n,unit_price:r2(pr(i.p))}));
+      const subtotal=r2(items.reduce((s,x)=>s+x.unit_price*x.qty,0)), discount=r2(Math.min(subtotal,num(disc)||0)), total=r2(subtotal-discount);
+      const fiadoAmt=ps?r2(ps.filter(x=>/fiado/i.test(x.method)).reduce((s,x)=>s+x.amount,0)):(pay==="Fiado"?total:0);
+      const notes="Atendente: "+(open.operator||"")+note+" · venda feita sem internet ("+number+")";
+      const cn=cli?cli.name:"Venda balcão", cp=cli?cli.phone||"":"";
+      await OFF.add("sale",{session_id:open.id||null,session_uuid:open.uuid||null,created_at:now,customer_name:cn,customer_phone:cp,customer_id:(cli&&cli.id)||null,
+        payment_method:method,change_for:chg,discount,payments:ps,notes,items,fiado:fiadoAmt,total},{uuid:u});
+      const o={id:"L:"+u,client_uuid:u,number,created_at:now,type:"balcao",status:"concluido",payment_method:method,payments:ps,subtotal,discount,total,delivery_fee:0,
+        change_for:chg?+chg:null,customer_name:cli?cli.name:"",customer_phone:cp,notes,items,_local:true};
+      const lv=(await OFF.kvGet(KK("lv:"+SK)))||[]; lv.push(o); await OFF.kvSet(KK("lv:"+SK),lv);
+      cart.forEach(i=>{const tgt=i.p.stock_parent_id?allP.find(x=>x.id===i.p.stock_parent_id):allP.find(x=>x.id===i.p.id);if(tgt&&tgt.track_stock)tgt.stock_qty=+tgt.stock_qty-i.n*(i.p.stock_parent_id?(+i.p.stock_factor||1):1)});
+      saveSnap();
+      toast(`✔ Venda ${number} · ${brl(total)}${chg?` · troco ${brl(+chg-total)}`:""} · guardada (sem internet)`);
+      const ask=window.PRN&&PRN.cfg().balcao==="perguntar";
+      if(printIt||ask){const doPrint=async()=>printOrder(o,items.map(i=>({...i,total:r2(i.unit_price*i.qty)})),"",chg?+chg-total:0);
+        if(ask) setTimeout(()=>askPrint(number,total,doPrint),0); else await doPrint()}
+      cart=[];disc="";troco="";cli=null;parts=[];split=false; SM=await summary(); draw(); $("#ps").focus();
+      if(OFFLINE_BOOT&&OFF.online) setTimeout(()=>{if(!window.__cxBusy&&!ov.innerHTML)location.reload()},2500);
+    }catch(x){$("#fz").disabled=false;$("#e").hidden=false;$("#e").textContent="Não deu pra guardar a venda neste computador: "+(x.message||x)}
   }
   function movDrawer(){
     const dr=drawer("Movimento do caixa",`<label class="fld"><span>Tipo</span><select class="in" id="mk">${Object.entries(KL).map(([k,l])=>`<option value="${k}">${l}</option>`).join("")}</select></label>
       <label class="fld"><span>Valor (R$)</span><input class="in" id="mvv" inputmode="decimal"></label><label class="fld"><span>Descrição</span><input class="in" id="mvd" placeholder="Ex.: pagamento do gelo, troco do banco…"></label>
       ${SM.mv.length?`<div class="card">${SM.mv.map(x=>`<div class="line"><span>${hm(x.created_at)} · ${KL[x.kind]}${x.description?" · "+esc(x.description):""}</span><b style="color:${["saida","sangria"].includes(x.kind)?"var(--red)":"var(--green)"}">${["saida","sangria"].includes(x.kind)?"−":"+"} ${brl(x.amount)}</b></div>`).join("")}</div>`:""}`,`<button class="btn" id="sv">Lançar</button>`);
-    $("#sv",dr).onclick=async()=>{const v=num($("#mvv",dr).value);if(!v){toast("Informe o valor");return}await q(sb.from("cash_movements").insert({session_id:open.id,kind:$("#mk",dr).value,amount:v,description:$("#mvd",dr).value.trim()||null}));closeDr();toast("Lançado");SM=await summary();draw()};
+    $("#sv",dr).onclick=async()=>{const v=num($("#mvv",dr).value);if(!v){toast("Informe o valor");return}
+      const kind=$("#mk",dr).value, desc=$("#mvd",dr).value.trim()||null;
+      if(!OFF.isOff()&&open.id){try{await cxq(sb.from("cash_movements").insert({session_id:open.id,kind,amount:v,description:desc}));closeDr();toast("Lançado");SM=await summary();draw();return}catch(e){if(!e.offline)return}}
+      const u=OFF.uuid(), now=new Date().toISOString();
+      await OFF.add("move",{session_id:open.id||null,session_uuid:open.uuid||null,move_kind:kind,amount:v,description:desc,created_at:now},{uuid:u});
+      const lm=(await OFF.kvGet(KK("lm:"+SK)))||[]; lm.push({id:"L:"+u,client_uuid:u,session_id:open.id||null,kind,amount:v,description:desc,created_at:now,_local:true}); await OFF.kvSet(KK("lm:"+SK),lm);
+      closeDr();toast("Lançado (guardado sem internet)");SM=await summary();draw()};
   }
   async function closeDrawer(){
     SM=await summary();
@@ -1243,10 +1353,17 @@ PAGES.caixa=async m=>{
         <div class="grid" style="gap:4px;margin-top:8px">${SM.pending.map(o=>`<button class="line" data-po="${o.id}" style="text-align:left;cursor:pointer"><span>#${o.number} · ${hm(o.created_at)} · ${o.type==="delivery"?"🛵 Entrega":o.type==="retirada"?"🏪 Retirada":"🧾 Balcão"} · ${esc(o.customer_name||"")} ${pill(o.status)}</span><b>${brl(o.total)}</b></button>`).join("")}</div></div>`:""}
       <label class="fld"><span>Quanto tem de dinheiro na gaveta agora (contado)</span><input class="in" id="ca" inputmode="decimal"></label><div id="df"></div>
       <label class="fld"><span>Observação</span><input class="in" id="cn"></label>`,`<button class="btn r" id="cb">🔒 Fechar caixa</button>`);
-    $$("[data-po]",dr).forEach(b=>b.onclick=()=>{closeDr();orderDrawer(+b.dataset.po)});
+    $$("[data-po]",dr).forEach(b=>b.onclick=()=>{closeDr();openSale(b.dataset.po)});
     $("#ca",dr).oninput=()=>{const v=num($("#ca",dr).value);if(!SEE)return;if(v==null){$("#df",dr).innerHTML="";return}const d=v-SM.expected;$("#df",dr).innerHTML=Math.abs(d)<0.01?'<span class="ok">Caixa bateu certinho ✓</span>':`<span class="${d<0?"err":"ok"}">${d<0?"Faltando":"Sobrando"} ${brl(Math.abs(d))}</span>`};
     $("#cb",dr).onclick=async e=>{const v=num($("#ca",dr).value);if(v==null){toast("Informe o valor contado");return}if(!e.target.dataset.sure){e.target.dataset.sure=1;e.target.textContent="Confirmar fechamento";return}
-      await q(sb.from("cash_sessions").update({closed_at:new Date().toISOString(),closing_amount:v,expected_amount:Math.round(SM.expected*100)/100,closed_by:email,notes:$("#cn",dr).value.trim()||null}).eq("id",open.id));
+      const cl={closed_at:new Date().toISOString(),closing_amount:v,expected_amount:Math.round(SM.expected*100)/100,closed_by:email,notes:$("#cn",dr).value.trim()||null};
+      let done=false;
+      if(!OFF.isOff()&&open.id){try{await cxq(sb.from("cash_sessions").update(cl).eq("id",open.id));done=true}catch(e){if(!e.offline)return}}
+      if(!done){   // sem internet: fecha aqui e manda o fechamento depois
+        await OFF.add("close",{session_id:open.id||null,session_uuid:open.uuid||null,...cl});
+        const tl=(await OFF.kvGet(KK("turnos")))||[]; tl.unshift({...open,...cl,_local:true}); await OFF.kvSet(KK("turnos"),tl.slice(0,30));
+      }
+      await OFF.kvSet(KK("cur"),null);
       closeDr();turnoFechado({...open,closing_amount:v,expected_amount:Math.round(SM.expected*100)/100,closed_at:new Date().toISOString(),notes:$("#cn",dr).value.trim()||null},SM)};
   }
   function turnoFechado(sess,SM){
@@ -1261,7 +1378,7 @@ PAGES.caixa=async m=>{
       ${sess.notes?`<p class="muted" style="margin:0">Obs.: ${esc(sess.notes)}</p>`:""}
       <div class="row"><button class="btn o" id="pf">🖨️ Imprimir fechamento</button><button class="btn" id="sx">🚪 Sair (próximo funcionário entra)</button><button class="btn o" id="nv">Abrir outro caixa</button></div></div>`;
     $("#pf").onclick=()=>{if(window.PRN&&PRN.direct()){PRN.textDoc("FECHAMENTO DE CAIXA",rows,sess.notes).catch(e=>toast("Impressora: "+(e.message||e)));return}$("#print").innerHTML=`<h2>${esc(S.name)}</h2><div style="text-align:center">FECHAMENTO DE CAIXA</div><hr>${rows.map(([l,v])=>`<div>${l.replace(/&nbsp;/g," ")} <span style="float:right">${v}</span></div>`).join("")}<hr>${sess.notes?`<div>Obs.: ${esc(sess.notes)}</div>`:""}<br><div>Assinatura: ____________________</div>`;window.print()};
-    $("#sx").onclick=async()=>{await sb.auth.signOut();location.reload()};
+    $("#sx").onclick=async()=>{if(OFF.isOff()){toast("Sem internet: o próximo funcionário abre o caixa dele aqui mesmo.");PAGES.caixa(m);return}await sb.auth.signOut();location.reload()};
     $("#nv").onclick=()=>PAGES.caixa(m);
   }
   draw(); $("#ps").focus(); if(forceClose) closeDrawer();

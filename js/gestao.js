@@ -33,7 +33,7 @@ async function switchUser(){
 
 /* ================= MOVIMENTAÇÃO DO CAIXA (igual "Controle de Caixa") ================= */
 async function cashMoves(open,SM,SEE){
-  let rets=[]; try{const r=await sb.from("returns").select("*").eq("cash_session_id",open.id);rets=r.data||[]}catch{}
+  let rets=[]; if(open.id&&!(window.OFF&&OFF.isOff())){try{const r=await sb.from("returns").select("*").eq("cash_session_id",open.id);rets=r.data||[]}catch{}}
   const TYP={delivery:"Delivery",retirada:"Retirada",balcao:"Venda balcão"};
   const KL={entrada:"Entrada",saida:"Saída",sangria:"Sangria",suprimento:"Suprimento"};
   const ev=[{t:open.opened_at,d:"ABERTURA DE CAIXA · "+(open.operator||""),f:"Dinheiro",v:+open.opening_amount,s:1}];
@@ -51,7 +51,7 @@ async function cashMoves(open,SM,SEE){
     ${pend.length?`<p class="alert" style="margin-top:10px">⏳ ${pend.length} pedido(s) em aberto: ${pend.map(o=>"#"+o.number).join(", ")}</p>`:""}
     ${SEE?`<div class="card" style="margin-top:10px">${Object.entries(SM.byPay).map(([k,v])=>`<div class="line"><span>${esc(k)}</span><b>${brl(v)}</b></div>`).join("")}${rets.length?`<div class="line"><span>Devoluções</span><b style="color:var(--red)">− ${brl(rets.reduce((s,r)=>s+ +r.amount,0))}</b></div>`:""}<div class="line big"><span>💵 Dinheiro esperado na gaveta</span><span class="price">${brl(SM.expected)}</span></div></div>`:""}`,
     `<button class="btn o" id="mpr">🖨️ Imprimir</button>`);
-  $$("[data-mo]",ov).forEach(r=>r.onclick=()=>{closeDr();orderDrawer(+r.dataset.mo)});
+  $$("[data-mo]",ov).forEach(r=>r.onclick=()=>{const id=r.dataset.mo;if(/^L:/.test(id)||(window.OFF&&OFF.isOff())){toast("Venda feita sem internet: os detalhes estão em Vendas deste turno.");return}closeDr();orderDrawer(+id)});
   $("#mpr",ov).onclick=()=>printRows("MOVIMENTACAO DO CAIXA",ev.map(e=>[hm(e.t)+" "+e.d.slice(0,22),SEE?(e.s<0?"-":"")+brl(e.v):e.f]).concat(SEE?[["Dinheiro esperado",brl(SM.expected)]]:[]));
 }
 
