@@ -69,7 +69,7 @@
         {
           "type": "header",
           "key": "user-agent",
-          "value": ".*(WhatsApp|facebookexternalhit|Facebot|meta-externalagent|Instagram|Twitterbot|TelegramBot|Slackbot|LinkedInBot|Discordbot|Pinterest|SkypeUriPreview|Googlebot|bingbot|Applebot).*"
+          "value": ".*(WhatsApp|facebookexternalhit|Facebot|meta-externalagent|Instagram|Twitterbot|TelegramBot|Slackbot|LinkedInBot|Discordbot|Pinterest|SkypeUriPreview|Googlebot|bingbot|Applebot|bot|Bot|BOT|crawl|Crawl|spider|Spider|Preview|preview|HeadlessChrome|curl|Wget|python|Python|axios|node-fetch|undici|Go-http-client|okhttp|Java/|Iframely|Embedly|Viber|Snapchat|Threads).*"
         }
       ],
       "destination": "/api/og?loja=:loja"
@@ -80,7 +80,7 @@
         {
           "type": "header",
           "key": "user-agent",
-          "value": ".*(WhatsApp|facebookexternalhit|Facebot|meta-externalagent|Instagram|Twitterbot|TelegramBot|Slackbot|LinkedInBot|Discordbot|Pinterest|SkypeUriPreview|Googlebot|bingbot|Applebot).*"
+          "value": ".*(WhatsApp|facebookexternalhit|Facebot|meta-externalagent|Instagram|Twitterbot|TelegramBot|Slackbot|LinkedInBot|Discordbot|Pinterest|SkypeUriPreview|Googlebot|bingbot|Applebot|bot|Bot|BOT|crawl|Crawl|spider|Spider|Preview|preview|HeadlessChrome|curl|Wget|python|Python|axios|node-fetch|undici|Go-http-client|okhttp|Java/|Iframely|Embedly|Viber|Snapchat|Threads).*"
         }
       ],
       "destination": "/api/og?loja=:loja"
@@ -91,7 +91,7 @@
         {
           "type": "header",
           "key": "user-agent",
-          "value": ".*(WhatsApp|facebookexternalhit|Facebot|meta-externalagent|Instagram|Twitterbot|TelegramBot|Slackbot|LinkedInBot|Discordbot|Pinterest|SkypeUriPreview|Googlebot|bingbot|Applebot).*"
+          "value": ".*(WhatsApp|facebookexternalhit|Facebot|meta-externalagent|Instagram|Twitterbot|TelegramBot|Slackbot|LinkedInBot|Discordbot|Pinterest|SkypeUriPreview|Googlebot|bingbot|Applebot|bot|Bot|BOT|crawl|Crawl|spider|Spider|Preview|preview|HeadlessChrome|curl|Wget|python|Python|axios|node-fetch|undici|Go-http-client|okhttp|Java/|Iframely|Embedly|Viber|Snapchat|Threads).*"
         }
       ],
       "destination": "/api/og"

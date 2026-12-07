@@ -645,10 +645,10 @@ mark("js");
 // app instalado no celular abre direto na loja certa, com o nome e a logo dela
 function storeManifest(){ if(!LOJA||!S) return; try{
   const m={name:S.name,short_name:S.name,start_url:LOJA[0]==="@"?"/":"/"+LOJA,scope:"/",display:"standalone",background_color:"#000000",theme_color:"#000000",
-    icons:S.logo_url?[{src:S.logo_url,sizes:"512x512",type:"image/png",purpose:"any"}]:[{src:"/img/logo-192.png",sizes:"192x192",type:"image/png"},{src:"/img/logo-512.png",sizes:"512x512",type:"image/png"}]};
+    icons:S.logo_url?[{src:S.logo_url,sizes:"512x512",type:"image/png",purpose:"any"}]:[{src:"/img/vyntra-192.png",sizes:"192x192",type:"image/png"},{src:"/img/vyntra-512.png",sizes:"512x512",type:"image/png"}]};
   const l=document.querySelector('link[rel="manifest"]'); if(l) l.href=URL.createObjectURL(new Blob([JSON.stringify(m)],{type:"application/manifest+json"}));
   document.title=S.name; const t=document.querySelector('meta[name="apple-mobile-web-app-title"]'); if(t) t.content=S.name;
-  if(S.logo_url){const a=document.querySelector('link[rel="apple-touch-icon"]'); if(a) a.href=S.logo_url}
+  if(S.logo_url){const a=document.querySelector('link[rel="apple-touch-icon"]'); if(a) a.href=S.logo_url; const i=document.querySelector('link[rel="icon"]'); if(i) i.href=S.logo_url}
 }catch{} }
 function afterBoot(){ storeManifest();
   if(!document.getElementById("vyn")){const f=document.createElement("div");f.id="vyn";f.style.cssText="text-align:center;font-size:11.5px;opacity:.55;padding:18px 0 120px";f.innerHTML='Cardápio digital por <a href="/vyntra/" target="_blank" rel="noopener" style="color:inherit"><b>VYNTRA</b></a> · <a href="/privacidade/" target="_blank" rel="noopener" style="color:inherit">Privacidade</a>';document.body.appendChild(f)}

@@ -48,7 +48,13 @@ module.exports = async (req, res) => {
     const r = await fetch(origin + "/index.html", { headers: { "user-agent": "vyntra-og" } });
     if (r.ok) html = await r.text();
   } catch (e) {}
-  if (html && html.includes("<title>")) html = html.replace(/<title>[^<]*<\/title>/, tags);
+  if (html && html.includes("<title>")) {
+    html = html.replace(/<title>[^<]*<\/title>/, tags)
+      .replace(/<meta name="apple-mobile-web-app-title" content="[^"]*">/, `<meta name="apple-mobile-web-app-title" content="${esc(name)}">`);
+    if (s && s.logo_url) html = html
+      .replace(/<link rel="icon" href="[^"]*">/, `<link rel="icon" href="${esc(s.logo_url)}">`)
+      .replace(/<link rel="apple-touch-icon" href="[^"]*">/, `<link rel="apple-touch-icon" href="${esc(s.logo_url)}">`);
+  }
   else html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">${tags}</head><body><a href="${esc(url)}">${esc(title)}</a></body></html>`;
 
   res.setHeader("Content-Type", "text/html; charset=utf-8");
