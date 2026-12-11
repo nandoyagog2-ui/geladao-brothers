@@ -159,13 +159,74 @@ function homeView(){
   const m=app.querySelector("#m");
   if(term){ m.innerHTML=`<div class="h2">Resultados</div><div class="rows"></div>`; list(m.querySelector(".rows"),PRODS.filter(p=>norm(p.n).includes(term))); return; }
   const feats=PRODS.filter(p=>p.feat);
-  m.innerHTML=`${feats.length?`<div class="h2">Destaques</div><div class="rail" id="rail"></div>`:""}<div class="h2">Categorias</div><div class="cats" id="cats"></div><div class="foot">${esc(S.name)} · ${new Date().getFullYear()} · Todos os direitos reservados</div>`;
+  m.innerHTML=`<div id="again"></div>${feats.length?`<div class="h2">Destaques</div><div class="rail" id="rail"></div>`:""}<div class="h2">Categorias</div><div class="cats" id="cats"></div><div class="foot">${esc(S.name)} · ${new Date().getFullYear()} · Todos os direitos reservados</div>`;
   feats.forEach(p=>m.querySelector("#rail").append(featCard(p)));
   CATS.forEach(c=>{
     const b=document.createElement("button"); b.className="ct";
     b.innerHTML=`<div class="tile${c.image_url?" has-img":""}">${c.image_url?`<img src="${esc(c.image_url)}" alt="" loading="lazy" decoding="async">`:`<span class="brand">${esc(S.name).replace(" ","<br>")}</span>${svg(c.name)}`}</div><span>${esc(c.name)}${c.closedNow&&c.hrs?`<small style="display:block;font-size:10.5px;opacity:.7">⏰ ${esc(c.hrs)}</small>`:""}</span>`;
     b.onclick=()=>{cat=c;render();scrollTo(0,0)}; m.querySelector("#cats").append(b);
   });
+  againBlock(m.querySelector("#again"));
+}
+
+/* ---------- "Peça de novo": últimos pedidos do cliente nesta loja (pelo telefone, em qualquer celular) ---------- */
+let AGAIN=null, AGAIN_T="", againReq=null;
+function loadAgain(force){
+  const t=digits(ck.tel);
+  if(MESA||!telOk(ck.tel)) return Promise.resolve([]);
+  if(!force&&AGAIN&&AGAIN_T===t) return Promise.resolve(AGAIN);
+  if(!force&&againReq&&AGAIN_T===t) return againReq;
+  AGAIN_T=t;
+  againReq=sb.rpc("customer_reorders",{p_phone:t,...(LOJA?{p_loja:LOJA}:{})})
+    .then(({data,error})=>{AGAIN=!error&&Array.isArray(data)?data:[];againReq=null;return AGAIN})
+    .catch(()=>{againReq=null;return []});
+  return againReq;
+}
+// monta de novo um item do pedido antigo com o preço e as opções de hoje
+function rebuildItem(it){
+  const p=byId(it.product_id);
+  if(!p) return {name:it.name,qty:it.qty,why:"saiu do cardápio"};
+  if(!p.s) return {name:p.n,qty:it.qty,p,why:p.hrs?"fora do horário":"esgotado"};
+  const groups=PC.filter(x=>x.product_id===p.id).map(x=>GROUPS.find(g=>g.id===x.group_id)).filter(g=>g&&g.options.length);
+  const sel={}; let bad=false;
+  (it.options||[]).forEach(o=>{
+    const mm=/^(\d+)\/(\d+)\s+(.*)$/.exec(String(o.name||"")), nm=norm(mm?mm[3]:o.name), q=mm?+mm[1]:(+o.qty||1);
+    let hit=null; groups.some(g=>{const op=g.options.find(x=>x.active!==false&&norm(x.name)===nm);if(op){hit={g,op};return true}return false});
+    if(!hit){bad=true;return}
+    const k=hit.op.id; sel[k]=sel[k]||{id:k,g:hit.g.id,name:hit.op.name,price:+hit.op.price,qty:0}; sel[k].qty+=q;
+  });
+  const opts=Object.values(sel);
+  groups.forEach(g=>{const used=opts.filter(o=>o.g===g.id).reduce((s,o)=>s+o.qty,0);if(used<(g.min_select||0)||(g.max_select&&used>g.max_select))bad=true});
+  if(bad) return {name:p.n,qty:it.qty,p,why:"escolha as opções de novo"};
+  return {name:p.n,qty:it.qty,p,line:{p,n:+it.qty||1,obs:it.notes||"",opts}};
+}
+function againCard(o){
+  const rows=(o.items||[]).map(rebuildItem), lines=rows.filter(r=>r.line).map(r=>r.line);
+  const tot=lines.reduce((s,l)=>s+lineUnit(l,lines)*l.n,0), nProd=(o.items||[]).reduce((s,i)=>s+(+i.qty||0),0);
+  const d=new Date(o.created_at).toLocaleDateString("pt-BR",{day:"numeric",month:"short"});
+  const el=document.createElement("div"); el.className="again";
+  el.innerHTML=`<div class="ah"><span>${esc(d)}</span><span>${nProd} ${nProd===1?"produto":"produtos"}</span></div>
+    <div class="ai">${rows.slice(0,3).map(r=>`<div class="ar${r.line?"":" off"}"><div class="ph mini-ph">${r.p?pic(r.p):svg(r.name)}</div><div class="t"><b>${r.qty}x ${esc(r.name)}</b>${r.line&&r.line.opts.length?`<small>${optNames(r.line.opts).map(esc).join(", ")}</small>`:""}${r.why?`<small class="why">${esc(r.why)}</small>`:""}</div></div>`).join("")}
+    ${rows.length>3?`<div class="more">+ ${rows.length-3} ${rows.length-3===1?"item":"itens"}</div>`:""}</div>
+    <div class="at"><span>Total${lines.length<rows.length?" <small>(sem os indisponíveis)</small>":""}</span><b>${lines.length?brl(tot):"—"}</b></div>
+    <button class="btn c" ${lines.length?"":"disabled"}>${lines.length?"Adicionar ao carrinho":"Indisponível agora"}</button>`;
+  el.querySelector("button").onclick=()=>{
+    if(!lines.length) return;
+    lines.forEach(l=>cart.push({p:l.p,n:l.n,obs:l.obs,opts:l.opts.map(x=>({...x}))}));
+    saveCart(); render(); cartSheet();
+    const out=rows.filter(r=>!r.line), sb_=layer.querySelector("#sb");
+    if(out.length&&sb_) sb_.insertAdjacentHTML("afterbegin",`<p class="again-note">⚠️ Não entrou: ${out.map(r=>`${esc(r.name)} (${esc(r.why)})`).join(", ")}.</p>`);
+  };
+  return el;
+}
+function againBlock(box){
+  if(!box||MESA||!telOk(ck.tel)) return;
+  const draw=list=>{
+    if(!box.isConnected||!list.length) return;
+    box.innerHTML=`<div class="h2">Peça de novo</div><p class="again-sub">Seus últimos pedidos, com o preço de hoje</p><div class="rail again-rail"></div>`;
+    const r=box.querySelector(".again-rail"); list.forEach(o=>r.append(againCard(o)));
+  };
+  if(AGAIN&&AGAIN_T===digits(ck.tel)) draw(AGAIN); else loadAgain().then(draw);
 }
 function featCard(p){
   const b=document.createElement("button"); b.className="feat"+(p.s?"":" out");
@@ -192,14 +253,32 @@ function promoView(){
 function ordersView(){
   if(MESA) return mesaContaView();
   const mine=store.get("orders",[]);
-  app.innerHTML=`<main class="wrap"><div class="h2" style="margin-top:22px">Seus pedidos</div><div id="o"></div></main>`;
+  app.innerHTML=`<main class="wrap"><div id="again"></div><div class="h2" style="margin-top:22px">Seus pedidos</div><div id="o"></div></main>`;
   const o=app.querySelector("#o");
-  if(!mine.length){o.innerHTML='<div class="empty">Você ainda não fez nenhum pedido por este celular.</div>';return}
-  mine.slice().reverse().forEach(x=>{
-    const b=document.createElement("button"); b.className="opt";
-    b.innerHTML=`<div class="t">Pedido Nº ${x.number}<small>${new Date(x.at).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"})} · ${brl(x.total)}</small></div><span style="color:var(--y);font-size:12px;font-weight:700">Ver ›</span>`;
-    b.onclick=()=>trackSheet(x.id,x.phone); o.append(b);
-  });
+  const draw=remote=>{
+    if(!o.isConnected) return;
+    // junta os pedidos deste celular com os que estão no sistema pelo telefone (outro celular, outro navegador)
+    const all=mine.map(x=>({...x}));
+    (remote||[]).forEach(r=>{if(!all.some(x=>x.id===r.id))all.push({id:r.id,number:r.number,total:r.total,at:r.created_at,phone:ck.tel})});
+    all.sort((a,b)=>new Date(b.at)-new Date(a.at));
+    o.innerHTML="";
+    if(!all.length){
+      if(telOk(ck.tel)){o.innerHTML='<div class="empty">Você ainda não fez nenhum pedido nesta loja.</div>';return}
+      o.innerHTML=`<div class="empty" style="padding-bottom:10px">Já pediu aqui antes? Digite seu WhatsApp pra ver seus pedidos.</div>
+        <input id="ftel" class="in" inputmode="tel" placeholder="(85) 99999-9999 · DDD + número" autocomplete="tel"><p class="err" id="fe" hidden></p><button class="btn c" id="fok" style="margin-top:10px">Ver meus pedidos</button>`;
+      o.querySelector("#ftel").oninput=maskTel;
+      o.querySelector("#fok").onclick=()=>{const t=o.querySelector("#ftel").value;if(!telOk(t)){const e=o.querySelector("#fe");e.hidden=false;e.textContent="Confira o WhatsApp: DDD + número, sem o +55. Ex.: (85) 99999-9999";return}
+        ck.tel=t;store.set("ck",ck);ordersView()};
+      return;
+    }
+    all.slice(0,20).forEach(x=>{
+      const b=document.createElement("button"); b.className="opt";
+      b.innerHTML=`<div class="t">Pedido Nº ${x.number}<small>${new Date(x.at).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"})} · ${brl(x.total)}</small></div><span style="color:var(--y);font-size:12px;font-weight:700">Ver ›</span>`;
+      b.onclick=()=>trackSheet(x.id,x.phone||ck.tel); o.append(b);
+    });
+  };
+  if(telOk(ck.tel)&&!mine.length) o.innerHTML='<div class="empty">Carregando…</div>'; else draw([]);
+  if(telOk(ck.tel)){ againBlock(app.querySelector("#again")); loadAgain().then(draw); }
 }
 function meView(){
   app.innerHTML=`<main class="wrap"><div class="h2" style="margin-top:22px">Perfil</div>
@@ -460,7 +539,7 @@ function step3(){
     if(error){btn.disabled=false;btn.textContent="Enviar pedido";L("#e").hidden=false;L("#e").textContent="Não foi possível enviar: "+(error.message||"tente de novo")+".";return}
     const order={...data,at:new Date().toISOString(),items:cart.map(i=>({...i})),ck:JSON.parse(JSON.stringify(ck)),coupon,nb:ck.mode==="entrega"?nbName(a):""};
     const mine=store.get("orders",[]); mine.push({id:data.id,number:data.number,total:data.total,at:order.at,phone:ck.tel}); store.set("orders",mine.slice(-20));
-    cart=[]; coupon=null; saveCart(); ck.troco=null; store.set("ck",ck); render(); sentSheet(order);
+    AGAIN=null; cart=[]; coupon=null; saveCart(); ck.troco=null; store.set("ck",ck); render(); sentSheet(order);
   };
 }
 function waMsg(o){
